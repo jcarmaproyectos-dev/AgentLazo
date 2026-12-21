@@ -1,0 +1,5 @@
+node_modules/
+release/
+dist/
+*.sqlite*
+.DS_Store

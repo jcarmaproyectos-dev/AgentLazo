@@ -1,0 +1,45 @@
+{
+  "name": "agentbridge",
+  "version": "0.5.1",
+  "description": "Orquestador local de Codex y Antigravity",
+  "main": "main.cjs",
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsc && vite build",
+    "start": "npm run build && electron .",
+    "e2e": "node test/e2e.cjs",
+    "pack": "npm run build && electron-builder"
+  },
+  "keywords": [],
+  "author": "AgentBridge",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0",
+    "lucide-react": "^1.94.0",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "tar@7": "8.1.10",
+    "semver@7": "7.8.6",
+    "minimatch@10": "11.0.19",
+    "minimatch@9": "11.0.19"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "agentbridge-mcp": "agentbridge-mcp.cjs"
+  }
+}

@@ -1,0 +1,24 @@
+appId: local.agentbridge.desktop
+productName: AgentBridge
+icon: public/icon.png
+directories:
+  output: release
+files:
+  - dist/**
+  - core/**
+  - main.cjs
+  - preload.cjs
+mac:
+  target: [zip, dmg]
+  category: public.app-category.developer-tools
+win:
+  target: nsis
+  signAndEditExecutable: false
+nsis:
+  oneClick: false
+  perMachine: false
+linux:
+  target: tar.gz
+  category: Development
+publish: []
+afterPack: ./after-pack.cjs
