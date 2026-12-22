@@ -29,7 +29,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import "./ui.css";
-import { Reports, remainingTime, quotaName } from "./reports";
+import { Reports, remainingTime, quotaName, weeklyPace } from "./reports";
 type Data = Record<string, any>;
 type Task = Data & {
   id: string;
@@ -367,23 +367,33 @@ function App() {
           const c = config.thresholds.findIndex(
             (v: number) => r.remaining >= v,
           );
+          const pace = weeklyPace(r);
           return (
             <div key={r.id} className="quota">
               <div className="row">
                 <strong className="grow">{quotaName(p.id, r)}</strong>
                 <b>{pct(r.remaining)}</b>
               </div>
-              <div className="track">
-                <div
-                  style={{
-                    width: r.remaining == null ? "0%" : pct(r.remaining),
-                    background:
-                      r.remaining === 0
-                        ? "#aaa"
-                        : ["#4cccc0", "#e6bb57", "#fb9044", "#ed6868"][c] ||
-                          "#e14870",
-                  }}
-                />
+              <div className="trackWrap">
+                <div className="track">
+                  <div
+                    style={{
+                      width: r.remaining == null ? "0%" : pct(r.remaining),
+                      background:
+                        r.remaining === 0
+                          ? "#aaa"
+                          : ["#4cccc0", "#e6bb57", "#fb9044", "#ed6868"][c] ||
+                            "#e14870",
+                    }}
+                  />
+                </div>
+                {pace && (
+                  <span
+                    className={"paceMark " + pace.status}
+                    style={{ left: pace.expectedRemaining + "%" }}
+                    title={`Referencia semanal (~14.3%/día): debería quedar ${pct(pace.expectedRemaining)} (${pct(pace.expectedUsed)} usado)`}
+                  />
+                )}
               </div>
               <small>
                 {r.remaining == null
@@ -391,6 +401,29 @@ function App() {
                   : pct(100 - r.remaining) + " usado"}{" "}
                 · {remainingTime(r.reset)}
               </small>
+              {pace && (
+                <div className="pace">
+                  <span className={"paceTag " + pace.status}>
+                    {pace.status === "over"
+                      ? "Por encima (+" + Number(pace.diff.toFixed(1)) + "%)"
+                      : pace.status === "under"
+                        ? "Por debajo (" + Number(pace.diff.toFixed(1)) + "%)"
+                        : "En ritmo"}
+                  </span>
+                  <small>
+                    Ideal hoy: ~{pct(pace.expectedUsed)} usado ·{" "}
+                    {pace.lastDay
+                      ? "Último día: " +
+                        pct(pace.dailyRecommended) +
+                        " disponible hoy"
+                      : (pace.status === "over" ? "Ajustar a ~" : "Margen: ~") +
+                        pct(pace.dailyRecommended) +
+                        "/día (" +
+                        Number(pace.daysLeft.toFixed(1)) +
+                        " d)"}
+                  </small>
+                </div>
+              )}
             </div>
           );
         })}

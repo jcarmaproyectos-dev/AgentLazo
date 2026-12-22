@@ -288,6 +288,83 @@ main > section {
 .quota strong {
   font-size: 13px;
 }
+.trackWrap {
+  position: relative;
+  margin: 7px 0 12px;
+}
+.trackWrap .track {
+  margin: 0;
+}
+.paceMark {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  border-radius: 2px;
+  transform: translateX(-50%);
+  background: var(--f);
+  box-shadow: 0 0 0 1.5px var(--card);
+  opacity: 0.9;
+  pointer-events: none;
+}
+.paceMark.over {
+  background: #fb9044;
+}
+.paceMark.under {
+  background: #4cccc0;
+}
+.paceMark.on {
+  background: #47bc9d;
+}
+.pace {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.pace small {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.paceTag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.paceTag.over {
+  color: #f69c6d;
+  background: #ed686820;
+  border: 1px solid #ed686845;
+}
+.paceTag.under {
+  color: #5ad7cb;
+  background: #4cccc01c;
+  border: 1px solid #4cccc040;
+}
+.paceTag.on {
+  color: #79d89c;
+  background: #47bc9d20;
+  border: 1px solid #47bc9d45;
+}
+.light .paceTag.over {
+  color: #b9382a;
+  background: #ed68681a;
+  border-color: #ed686855;
+}
+.light .paceTag.under {
+  color: #0e7a70;
+  background: #16b6ac1a;
+  border-color: #16b6ac50;
+}
+.light .paceTag.on {
+  color: #1f7a4c;
+  background: #47bc9d1a;
+  border-color: #47bc9d50;
+}
 footer {
   border-top: 1px solid var(--line);
   margin-top: 17px;

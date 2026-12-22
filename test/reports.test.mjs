@@ -1,6 +1,7 @@
 import { test, expect } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { report, trayLine } from "../core/reports.cjs";
+import { weeklyPace } from "../reports.tsx";
 test("ventanas, renovación y actividad anterior a las últimas 500 consultas", () => {
   const db = new DatabaseSync(":memory:");
   db.exec(
@@ -61,4 +62,55 @@ test("menú usa la ventana más restrictiva y descarta datos caducados", () => {
   expect(trayLine(p)).toBe("Codex · 77 % restante · Semanal");
   expect(trayLine({ ...p, stale: true })).toContain("Actualizar cuota");
   expect(trayLine({ id: "agy" })).toBe("Antigravity · Sin datos");
+});
+test("weeklyPace calcula ritmo semanal, estado y presupuesto diario", () => {
+  const DAY = 86400000;
+  const now = 1_800_000_000_000;
+  expect(
+    weeklyPace({ window: "5 h", remaining: 50, reset: now + 2 * DAY }, now),
+  ).toBeNull();
+  expect(
+    weeklyPace({ window: "5h", remaining: 50, reset: now + 2 * DAY }, now),
+  ).toBeNull();
+  expect(
+    weeklyPace({ window: "weekly", remaining: 50, reset: null }, now),
+  ).toBeNull();
+  expect(
+    weeklyPace({ window: "weekly", remaining: 50, reset: now - 1000 }, now),
+  ).toBeNull();
+
+  const over = weeklyPace(
+    { window: "Semanal", remaining: 55, reset: now + 5 * DAY },
+    now,
+  );
+  expect(over).not.toBeNull();
+  expect(over.status).toBe("over");
+  expect(over.diff).toBeGreaterThan(16);
+  expect(over.dailyRecommended).toBeCloseTo(11, 5);
+  expect(over.lastDay).toBe(false);
+
+  const under = weeklyPace(
+    { window: "weekly", remaining: 85.5, reset: now + 5 * DAY },
+    now,
+  );
+  expect(under).not.toBeNull();
+  expect(under.status).toBe("under");
+  expect(under.diff).toBeLessThan(-14);
+  expect(under.dailyRecommended).toBeCloseTo(17.1, 5);
+  expect(under.lastDay).toBe(false);
+
+  const on = weeklyPace(
+    { window: "weekly", remaining: 71, reset: now + 5 * DAY },
+    now,
+  );
+  expect(on).not.toBeNull();
+  expect(on.status).toBe("on");
+
+  const last = weeklyPace(
+    { window: "Semanal", remaining: 12, reset: now + 0.5 * DAY },
+    now,
+  );
+  expect(last).not.toBeNull();
+  expect(last.lastDay).toBe(true);
+  expect(last.dailyRecommended).toBe(12);
 });

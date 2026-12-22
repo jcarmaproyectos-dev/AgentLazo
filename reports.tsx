@@ -37,6 +37,46 @@ function duration(ms: number) {
       ? min + " min " + sec + " s"
       : Math.round(ms / 1000) + " s";
 }
+export interface WeeklyPace {
+  daysLeft: number;
+  expectedUsed: number;
+  expectedRemaining: number;
+  actualUsed: number;
+  diff: number;
+  status: "over" | "under" | "on";
+  lastDay: boolean;
+  dailyIdeal: number;
+  dailyRecommended: number;
+}
+export function weeklyPace(r: Row, now = Date.now()): WeeklyPace | null {
+  if (!/^(weekly|semanal)$/i.test(String(r?.window || ""))) return null;
+  if (!Number.isFinite(r.remaining) || !Number.isFinite(r.reset)) return null;
+  if (r.reset <= now) return null;
+  const WEEK_MS = 7 * 86400000;
+  const remainingMs = Math.max(0, Math.min(WEEK_MS, r.reset - now));
+  const daysLeft = remainingMs / 86400000;
+  const elapsedMs = WEEK_MS - remainingMs;
+  const expectedUsed = (elapsedMs / WEEK_MS) * 100;
+  const expectedRemaining = 100 - expectedUsed;
+  const actualUsed = 100 - r.remaining;
+  const diff = actualUsed - expectedUsed;
+  const status: "over" | "under" | "on" =
+    diff > 2 ? "over" : diff < -2 ? "under" : "on";
+  const lastDay = daysLeft < 1;
+  const dailyIdeal = 100 / 7;
+  const dailyRecommended = lastDay ? r.remaining : r.remaining / daysLeft;
+  return {
+    daysLeft,
+    expectedUsed,
+    expectedRemaining,
+    actualUsed,
+    diff,
+    status,
+    lastDay,
+    dailyIdeal,
+    dailyRecommended,
+  };
+}
 export function remainingTime(reset: number) {
   if (!reset) return "Sin fecha de renovación";
   const m = Math.ceil((reset - Date.now()) / 60000);
@@ -195,6 +235,35 @@ function Plot({ series: a }: { series: Row }) {
           ? " · Cambios de fecha de renovación observados: " + a.renewals
           : ""}
       </small>
+      {(() => {
+        const pace = weeklyPace({
+          window: a.window,
+          remaining: a.last,
+          reset: a.reset,
+        });
+        if (!pace) return null;
+        return (
+          <div className="pace">
+            <span className={"paceTag " + pace.status}>
+              {pace.status === "over"
+                ? "Por encima (+" + Number(pace.diff.toFixed(1)) + "%)"
+                : pace.status === "under"
+                  ? "Por debajo (" + Number(pace.diff.toFixed(1)) + "%)"
+                  : "En ritmo"}
+            </span>
+            <small>
+              Ideal hoy: ~{pct(pace.expectedUsed)} usado ·{" "}
+              {pace.lastDay
+                ? "Último día: " + pct(pace.dailyRecommended) + " disponible hoy"
+                : (pace.status === "over" ? "Ajustar a ~" : "Margen: ~") +
+                  pct(pace.dailyRecommended) +
+                  "/día (" +
+                  Number(pace.daysLeft.toFixed(1)) +
+                  " d)"}
+            </small>
+          </div>
+        );
+      })()}
     </section>
   );
 }

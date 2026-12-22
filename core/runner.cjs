@@ -5,6 +5,7 @@ const {
   resolveCommand,
   env,
   providers,
+  sanitizeCliError,
 } = require("./providers.cjs");
 const { context, worktree, checkpoint, clean } = require("./store.cjs");
 function prompt(s, t) {
@@ -300,17 +301,22 @@ function runner(s, notify = () => {}) {
           /rate.limit|quota.exceeded|usage.limit|resource_exhausted/i.test(err);
         if (limit) job.stop = "Límite";
         if (job.stop) return resolve();
-        if (failed || code !== 0 || !done)
+        if (failed || code !== 0 || !done) {
+          const detail = sanitizeCliError(err);
           return reject(
             Error(
               /unknown flag|unknown option/i.test(err)
                 ? "Opción de CLI incompatible. Actualiza la herramienta del proveedor."
-                : /sign in|unauthenticated|login required/i.test(err)
-                  ? "Sesión no disponible. Inicia sesión en Agentes."
-                  : diagnostic ||
-                    "Ejecución incompleta · comprueba versión, permisos y sesión en la CLI",
+                : /already has an active writer|thread-store conflict/i.test(err)
+                  ? "La sesión de Codex está abierta actualmente en otra ventana (escritor activo). Cambia de chat o cierra esa conversación en Codex Desktop y vuelve a intentarlo."
+                  : /sign in|unauthenticated|login required/i.test(err)
+                    ? "Sesión no disponible. Inicia sesión en Agentes."
+                    : diagnostic ||
+                      "Ejecución incompleta · " +
+                        (detail || "comprueba versión, permisos y sesión en la CLI"),
             ),
           );
+        }
         if (!t.result?.trim())
           return reject(Error("El proveedor terminó sin devolver un mensaje."));
         resolve();

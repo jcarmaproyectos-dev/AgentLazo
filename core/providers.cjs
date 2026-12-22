@@ -1,4 +1,4 @@
-const { spawn, execFile } = require("node:child_process"),
+const { spawn, execFile, execFileSync } = require("node:child_process"),
   { promisify } = require("node:util"),
   { homedir } = require("node:os"),
   fs = require("node:fs"),
@@ -50,6 +50,101 @@ function isFile(p) {
   } catch {
     return false;
   }
+}
+function sanitizeCliError(raw) {
+  const redacted = String(raw ?? "")
+    .replace(/\x1b\[[0-9;]*[A-Za-z]/g, "")
+    .replace(
+      /-----BEGIN [^-]+PRIVATE KEY-----[\s\S]*?(?:-----END [^-]+PRIVATE KEY-----|$)|\b(?:sk-|ghp_|github_pat_|AIza)[\w-]{12,}|(?:password|token|secret|api[_-]?key)\s*[:=]\s*\S+|Bearer\s+\S+/gi,
+      "[oculto]",
+    );
+  const lines = redacted
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(
+      (l) =>
+        l &&
+        !/^WARNING:\s*(?:failed to clean up stale arg0|proceeding, even though we could not create PATH aliases)/i.test(
+          l,
+        ),
+    );
+  if (!lines.length) return "";
+  const match = [...lines]
+    .reverse()
+    .find((l) =>
+      /\b(?:error|failed|conflict|not found|denied|invalid|unknown)\b/i.test(l),
+    );
+  return (match || lines[lines.length - 1]).slice(0, 240);
+}
+function formatCodexError(err, code) {
+  const text = String(err ?? "").replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
+  if (/rate.limit|quota.exceeded|usage.limit|resource_exhausted/i.test(text))
+    return "Límite de cuota alcanzado en Codex. Espera a la renovación.";
+  if (/sign in|unauthenticated|login required/i.test(text))
+    return "Sesión de Codex no disponible. Ejecuta codex login.";
+  if (/already has an active writer|thread-store conflict/i.test(text))
+    return "La sesión de Codex está abierta actualmente en otra ventana (escritor activo). Cambia de chat o cierra esa conversación en Codex Desktop y vuelve a intentarlo.";
+  if (/no rollout found|thread.*not found/i.test(text))
+    return "No se encontró la sesión de Codex indicada en este equipo.";
+  if (/unknown flag|unknown option/i.test(text))
+    return "Opción de CLI incompatible. Actualiza la CLI de Codex.";
+  const detail = sanitizeCliError(text);
+  return (
+    "Codex no completó la respuesta · " +
+    (detail ||
+      (code != null && code !== 0
+        ? `código ${code} · comprueba versión, permisos y sesión en la CLI`
+        : "comprueba versión, permisos y sesión en la CLI"))
+  );
+}
+let cachedStoreCodex;
+function findWindowsStoreCodex() {
+  if (cachedStoreCodex !== undefined) return cachedStoreCodex;
+  cachedStoreCodex = null;
+  if (process.platform !== "win32") return null;
+  try {
+    const out = execFileSync(
+      "reg",
+      [
+        "query",
+        "HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages",
+        "/f",
+        "OpenAI.Codex_",
+        "/k",
+      ],
+      { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] },
+    );
+    const keys = out
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => /^HKEY_CURRENT_USER\\.*\\OpenAI\.Codex_/i.test(l));
+    for (const regKey of keys) {
+      try {
+        const val = execFileSync(
+          "reg",
+          ["query", regKey, "/v", "PackageRootFolder"],
+          {
+            encoding: "utf8",
+            windowsHide: true,
+            stdio: ["ignore", "pipe", "ignore"],
+          },
+        );
+        const m = val.match(/PackageRootFolder\s+REG_\w+\s+(.+)/i);
+        if (!m) continue;
+        const candidate = path.join(
+          m[1].trim(),
+          "app",
+          "resources",
+          "codex.exe",
+        );
+        if (isFile(candidate)) {
+          cachedStoreCodex = candidate;
+          return candidate;
+        }
+      } catch {}
+    }
+  } catch {}
+  return null;
 }
 function findNative(name, dirs) {
   for (const dir of dirs)
@@ -158,6 +253,10 @@ function resolveCommand(cmd, args = [], targetEnv = env) {
         if (isFile(exePath)) return { file: exePath, args, env: targetEnv };
       }
     }
+  }
+  if (cmd.toLowerCase() === "codex" && targetEnv === env) {
+    const storeExe = findWindowsStoreCodex();
+    if (storeExe) return { file: storeExe, args, env: targetEnv };
   }
   return { file: cmd, args, env: targetEnv };
 }
@@ -632,23 +731,8 @@ function askCodex({ message, session = "", model = "", cwd = "" }) {
           }
         } catch {}
       }
-      if (/rate.limit|quota.exceeded|usage.limit|resource_exhausted/i.test(err))
-        return finish(
-          reject,
-          Error("Límite de cuota alcanzado en Codex. Espera a la renovación."),
-        );
-      if (/sign in|unauthenticated|login required/i.test(err))
-        return finish(
-          reject,
-          Error("Sesión de Codex no disponible. Ejecuta codex login."),
-        );
       if (failed || code !== 0 || !done)
-        return finish(
-          reject,
-          Error(
-            "Codex no completó la respuesta · comprueba versión, permisos y sesión en la CLI",
-          ),
-        );
+        return finish(reject, Error(formatCodexError(err, code)));
       if (!reply.trim())
         return finish(reject, Error("Codex terminó sin devolver un mensaje."));
       finish(resolve, {
@@ -670,4 +754,6 @@ module.exports = {
   codexLimits,
   agyLimits,
   rpc,
+  sanitizeCliError,
+  formatCodexError,
 };

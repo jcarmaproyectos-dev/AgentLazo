@@ -21,9 +21,15 @@ import {
   clean,
 } from "../core/store.cjs";
 import { createRequire } from "node:module";
-const { codexLimits, agyLimits, env, command, resolveCommand } = createRequire(
-  import.meta.url,
-)("../core/providers.cjs");
+const {
+  codexLimits,
+  agyLimits,
+  env,
+  command,
+  resolveCommand,
+  sanitizeCliError,
+  formatCodexError,
+} = createRequire(import.meta.url)("../core/providers.cjs");
 import { runner } from "../core/runner.cjs";
 import {
   dispatch,
@@ -398,4 +404,35 @@ if (args.includes("exec")) {
   } finally {
     env[pathKey] = old;
   }
+});
+test("formatCodexError y sanitizeCliError muestran errores claros y redactan secretos", () => {
+  expect(
+    formatCodexError(
+      "\x1b[31mERROR\x1b[0m thread-store conflict: thread abc already has an active writer",
+      1,
+    ),
+  ).toMatch(/escritor activo/i);
+  expect(
+    formatCodexError(
+      "Error: thread/resume failed: no rollout found for thread id 0000",
+      1,
+    ),
+  ).toMatch(/no se encontró la sesión/i);
+  const redacted = formatCodexError(
+    [
+      "WARNING: failed to clean up stale arg0 temp dirs: Acceso denegado. (os error 5)",
+      "WARNING: proceeding, even though we could not create PATH aliases: Acceso denegado.",
+      "Error: fallo remoto token=secreto123 clave sk-1234567890abcdef",
+    ].join("\n"),
+    1,
+  );
+  expect(redacted).toContain("Codex no completó la respuesta · Error: fallo remoto");
+  expect(redacted).not.toContain("secreto123");
+  expect(redacted).not.toContain("sk-1234567890abcdef");
+  expect(redacted).toContain("[oculto]");
+  expect(
+    sanitizeCliError(
+      "WARNING: failed to clean up stale arg0 temp dirs: x\nWARNING: proceeding, even though we could not create PATH aliases: y",
+    ),
+  ).toBe("");
 });
