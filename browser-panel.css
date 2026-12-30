@@ -1,0 +1,218 @@
+.browser-panel {
+  width: min(920px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--nav);
+  color: var(--f);
+  border-radius: 14px;
+  box-shadow: 0 18px 70px #0007;
+  overflow: hidden;
+}
+.browser-panel[open] {
+  display: flex;
+  flex-direction: column;
+}
+.browser-panel::backdrop {
+  background: rgba(5, 9, 16, 0.68);
+}
+.browser-panel * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.browser-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.browser-icon {
+  background: var(--tint);
+  border: 1px solid var(--line);
+  color: var(--accent);
+  border-radius: 11px;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.browser-heading > div:nth-child(2) {
+  flex: 1;
+}
+.browser-panel .browser-heading h2 {
+  font-size: 20px;
+  line-height: 1.2;
+  margin: 0;
+}
+.browser-panel h3 {
+  font-size: 15px;
+  margin: 0;
+  line-height: 1.25;
+}
+.browser-panel p,
+.browser-panel small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.browser-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: start;
+  gap: 12px;
+  padding: 14px 18px;
+  overflow: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+}
+.browser-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--bg);
+  padding: 13px;
+}
+.browser-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.browser-state {
+  font-size: 11px;
+  border: 1px solid var(--line);
+  border-radius: 30px;
+  padding: 4px 8px;
+  white-space: normal;
+  color: var(--muted);
+}
+.browser-good {
+  color: var(--accent);
+}
+.browser-release {
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  user-select: text;
+  display: block;
+}
+.browser-panel details {
+  font-size: 12px;
+}
+.browser-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+}
+.browser-panel button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  font-size: 12px;
+  white-space: normal;
+  line-height: 1.3;
+}
+.browser-panel button svg {
+  flex: none;
+}
+.browser-panel .browser-primary {
+  background: var(--tint);
+  border-color: var(--accent);
+  color: var(--f);
+  font-weight: 650;
+}
+.browser-panel button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.browser-panel button:focus-visible,
+.browser-panel summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.browser-preview,
+.browser-session {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--nav);
+}
+.browser-preview h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  margin: 0;
+}
+.browser-preview h4 svg {
+  flex: none;
+}
+.browser-scope {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--nav);
+  padding: 8px;
+  border-radius: 8px;
+}
+.browser-scope span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.browser-scope strong,
+.browser-session strong {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.browser-session pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  max-height: 110px;
+  overflow: auto;
+  margin: 0;
+}
+.browser-capture {
+  max-width: 100%;
+  max-height: 200px;
+  object-fit: contain;
+  display: block;
+  border-radius: 6px;
+  background: var(--bg);
+}
+.browser-footer {
+  padding: 10px 18px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  min-height: 37px;
+  flex: none;
+}
+@media (max-width: 680px) {
+  .browser-body {
+    grid-template-columns: 1fr;
+    padding: 12px;
+  }
+  .browser-heading {
+    padding: 12px;
+  }
+  .browser-footer {
+    padding: 10px 12px;
+  }
+}

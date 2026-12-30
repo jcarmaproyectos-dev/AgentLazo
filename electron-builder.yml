@@ -1,5 +1,6 @@
-appId: local.agentbridge.desktop
-productName: AgentBridge
+appId: local.agentlazo.beta.v021
+productName: AgentLazo
+artifactName: AgentLazo-${version}-${os}-${arch}.${ext}
 icon: public/icon.png
 directories:
   output: release
@@ -8,17 +9,24 @@ files:
   - core/**
   - main.cjs
   - preload.cjs
+  - '!agentbridge-mcp.cjs'
+  - '!**/*.sqlite*'
+npmRebuild: false
+extraResources:
+  - LICENSE
+  - THIRD-PARTY-NOTICES.txt
 mac:
-  target: [zip, dmg]
+  target: [zip]
   category: public.app-category.developer-tools
+  identity: "-"
+  hardenedRuntime: false
+  notarize: false
 win:
-  target: nsis
+  target: [zip]
   signAndEditExecutable: false
-nsis:
-  oneClick: false
-  perMachine: false
 linux:
-  target: tar.gz
+  target: [tar.gz]
+  executableName: agentlazo
   category: Development
 publish: []
 afterPack: ./after-pack.cjs

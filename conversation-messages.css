@@ -1,0 +1,46 @@
+/* Approved Mensajes-AgentLazo treatment, integrated in source.
+   Keep the shared green shell and all existing permissions/receipt layouts. */
+.shell .team-panel .team-stream{gap:18px;padding-inline:clamp(12px,2vw,26px)}
+.shell .team-stream .team-message{align-items:flex-start;align-self:center;gap:5px;width:100%;max-width:820px}
+.shell .team-stream .team-message.mine{align-items:flex-end}
+.shell .team-stream .team-msg-meta{max-width:100%;overflow-wrap:anywhere;gap:7px;padding:0 6px}
+.shell .team-stream .team-msg-meta small{font-size:11px}
+.shell .team-msg-meta .team-spacer{display:none}
+.shell .team-stream .team-message:not(.mine) .team-avatar{background:var(--speaker,#155e59);color:var(--speaker-text,#fff);border:0}
+.shell .thread .line{justify-content:flex-start}
+.shell .thread .line.mine{justify-content:flex-end}
+.shell .thread .google{--speaker:#53448f}
+.shell .thread .openai{--speaker:#155e59}
+.shell .lp-stream .lp-message{align-self:flex-start;flex:none;--speaker:#255285}
+.shell .lp-stream .lp-message.user{align-self:flex-end}
+.shell .team-stream .team-message .team-bubble,
+.shell .thread .line .bubble,
+.shell .local-page .lp-stream .lp-message{
+ --f:var(--speaker-text,#fff);--muted:var(--f);--accent:var(--f);--line:color-mix(in srgb,var(--f) 28%,transparent);
+ color:var(--f);background:var(--speaker,#155e59);border:none;box-shadow:none;
+ border-radius:23px;padding:11px 17px;width:fit-content;max-width:min(87%,715px);
+ text-align:left;font:400 15px/1.5 var(--reading,"Segoe UI");
+ overflow-wrap:anywhere;min-width:0
+}
+.shell .team-stream .team-message.mine .team-bubble,
+.shell .thread .line.mine .bubble,
+.shell .local-page .lp-stream .lp-message.user{background:#303030;color:#fff}
+.shell :is(.team-bubble,.lp-message) .lp-md{font:inherit;color:inherit}
+.shell :is(.team-bubble,.lp-message) .lp-md :is(p,li,blockquote),
+.shell .lp-stream .lp-message>pre{font:inherit;color:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.shell .thread .line .by b,.shell .thread .line .by,.shell .lp-stream .lp-message>small{color:#eef5ff;font-size:12px}
+.shell .thread .line .by{flex-wrap:wrap;overflow-wrap:anywhere}
+.shell .thread .line .by time{opacity:1}
+.shell :is(.team-bubble,.bubble,.lp-message) a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+.shell :is(.team-bubble,.lp-message) :is(.lp-code,.lp-table-wrap,.lp-inline-code,.lp-code-head){
+ --f:#fff;--bg:#161616;--card:#292929;--muted:#dedede;--hover:#383838;--accent:#56ffcc;--tint:#292929;
+ background:var(--bg);color:#fff
+}
+.shell :is(.team-bubble,.lp-message) .lp-code-head{background:#242424}
+.shell .local-page .lp-stream .lp-message .lp-trunc-warn{color:#fff2cb}
+/* The code block, not the chat column, owns horizontal scrolling. */
+.shell :is(.team-bubble,.lp-message) :is(.lp-code,.lp-code pre,.lp-table-wrap){max-width:100%}
+.shell :is(.team-bubble,.lp-message) .lp-code-copy:focus-visible{outline:2px solid #86f1d8;outline-offset:2px}
+@media(max-width:1050px){
+ .shell .team-stream .team-message .team-bubble,.shell .local-page .lp-stream .lp-message{max-width:92%;padding:10px 14px;border-radius:20px}
+}

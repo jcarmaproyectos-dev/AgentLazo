@@ -1,0 +1,47 @@
+.launch-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  overflow: hidden;
+  color-scheme: dark;
+  color: #fff;
+  background: #000;
+  font: 14px/1.45 "Segoe UI", sans-serif;
+}
+.launch-splash-image {
+  width: min(420px, 82vmin);
+  height: auto;
+  display: block;
+  opacity: 0;
+  /* Remove only the shadow range of the original GIF. */
+  filter: url(#launch-black);
+  mask-image: radial-gradient(circle, #000 48%, transparent 72%);
+}
+.launch-splash-image.is-ready { opacity: 1; }
+.launch-splash-fallback {
+  position: absolute;
+  font-size: 19px;
+  font-weight: 600;
+}
+.launch-splash-skip {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid #505050;
+  background: #191919;
+  color: #fff;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.launch-splash-skip:hover { background: #292929; }
+.launch-splash-skip:focus-visible { outline: 2px solid #57ffcc; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .launch-splash { display: none; }
+}

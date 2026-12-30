@@ -27,9 +27,19 @@ import {
   Inbox,
   Activity,
   ChevronRight,
+  Cpu,
+  BookOpen,
+  Layers,
 } from "lucide-react";
 import "./ui.css";
+import { LocalPanel } from "./local-panel";
+import { SkillsPanel } from "./skills-panel";
+import { TeamPanel } from "./team-panel";
+import { OnboardingPanel } from "./onboarding-panel";
 import { Reports, remainingTime, quotaName, weeklyPace } from "./reports";
+import "./lazo.css";
+import { LaunchSplash } from "./launch-splash";
+import { FirstRunPanel, type FirstRunTheme, type FirstRunDestination } from "./first-run-panel";
 type Data = Record<string, any>;
 type Task = Data & {
   id: string;
@@ -41,6 +51,7 @@ type Task = Data & {
 type Provider = Data & { id: string; rows?: Data[]; models?: string[] };
 type State = {
   revision: number;
+  firstRunRequired?: boolean;
   tasks: Task[];
   projects: Data[];
   rank: Data[];
@@ -66,6 +77,10 @@ const pages = [
   "Historial",
   "Analíticas",
   "Ajustes",
+  "IA local",
+  "Skills",
+  "Espacios",
+  "Equipo",
 ];
 const icons = [
   LayoutDashboard,
@@ -75,6 +90,10 @@ const icons = [
   History,
   ChartNoAxesCombined,
   Settings,
+  Cpu,
+  BookOpen,
+  Layers,
+  Bot,
 ];
 const name = (id: string) => (id === "codex" ? "Codex" : "Antigravity");
 const stamp = (n: number) =>
@@ -255,7 +274,7 @@ function Reply({
 }
 function App() {
   const [d, set] = useState<State>(),
-    [page, go] = useState(0),
+    [page, go] = useState(10),
     [modal, show] = useState(""),
     [msg, say] = useState(""),
     [busy, spin] = useState(false),
@@ -267,6 +286,9 @@ function App() {
     [cfg, edit] = useState<Data>({}),
     [recommended, suggest] = useState<Data>();
   const [pending, waitFor] = useState("");
+  const [firstRunDismissed, dismissFirstRun] = useState(false);
+  const [firstRunWarning, warnFirstRun] = useState("");
+  const firstRunPending = d?.firstRunRequired === true && !firstRunDismissed;
   const call = window.bridge.call;
   const read = async () => set(await call("state"));
   async function act(op: string, x: Data = {}, success?: string) {
@@ -298,8 +320,8 @@ function App() {
     if (!project && d?.projects.length) select(d.projects[0].id);
   }, [d]);
   useEffect(() => {
-    if (project && page === 2) act("inspect", { project }).then(view);
-  }, [project, page]);
+    if (!firstRunPending && project && page === 2) act("inspect", { project }).then(view);
+  }, [project, page, firstRunPending]);
   useEffect(
     () =>
       window.bridge.onPage((i) => {
@@ -311,7 +333,33 @@ function App() {
   useEffect(() => {
     document.querySelector("main")?.scrollTo(0, 0);
   }, [page]);
-  if (!d) return <main>Abriendo AgentBridge…</main>;
+  if (!d) return <main>Abriendo AgentLazo…</main>;
+  if (firstRunPending) {
+    async function completeFirstRun(theme: FirstRunTheme | null, destination: FirstRunDestination) {
+      let timer: number | undefined;
+      try {
+        const fresh = await Promise.race([
+          (async () => {
+            if (await call("firstRunComplete", { theme }) !== true) throw Error();
+            const next: State = await call("state");
+            if (next?.firstRunRequired !== false) throw Error();
+            return next;
+          })(),
+          new Promise<never>((_, reject) => {
+            timer = window.setTimeout(() => reject(Error()), 8000);
+          }),
+        ]);
+        set(fresh);
+      } catch {
+        warnFirstRun("No se pudo guardar o verificar la configuración inicial. Puedes continuar en esta sesión; puede volver a aparecer la próxima vez que abras AgentLazo.");
+      } finally {
+        if (timer !== undefined) window.clearTimeout(timer);
+        go(destination);
+        dismissFirstRun(true);
+      }
+    }
+    return <FirstRunPanel theme={d.config.theme === "dark" ? "dark" : "light"} call={call} complete={completeFirstRun}/>;
+  }
   const { tasks, projects, providers, history, config, rank, requests } = d;
   const best = rank.find((r) => r.ready),
     current = tasks.find((t) => t.id === modal),
@@ -326,6 +374,14 @@ function App() {
     see("");
     show(t.id);
   };
+  async function openClassicTask(id:string) {
+    try {
+      const current:State=await call("state");
+      const t=current.tasks.find(x=>x.id===id);
+      if(!t)throw Error("La tarea clásica no se puede verificar");
+      set(current);go(3);open(t);
+    } catch (e) {say(String(e).split("Error: ").pop()||"Tarea no disponible");}
+  }
   async function link() {
     const p = await act("link");
     if (p?.id) {
@@ -344,23 +400,23 @@ function App() {
     show("new");
   }
   function card(p: Provider) {
+    const status = p.connectionState || {session:"unknown",quota:"unknown",ready:false};
+    const label = status.quota === "previous" ? "Dato anterior" : status.quota === "verified" ? "Cuota consultada" : "Sin verificar";
     return (
       <section className="provider" key={p.id}>
         <div className="row">
           <Logo id={p.id} />
           <div className="grow">
             <h3>{name(p.id)}</h3>
-            <small>{p.account || p.version || "Sin conexión"}</small>
+            <small>{p.version || "Versión sin comprobar"}</small>
           </div>
-          <span className={"badge " + (p.stale ? "warn" : "ok")}>
-            {p.stale ? (p.at ? "Desactualizado" : "Sin datos") : "Oficial"}
-          </span>
+          <span className={"badge " + (status.quota === "verified" ? "ok" : "warn")}>{label}</span>
         </div>
         {!p.rows?.length && (
           <div className="emptyQuota">
             <b>—</b>
             <div className="track" />
-            <p>{p.error || "Consultando la CLI local…"}</p>
+            <p>{p.error ? "No se pudo consultar la sesión o la cuota. Revisa la CLI e inténtalo manualmente." : "Pulsa Comprobar sesión y cuota para consultar el proveedor."}</p>
           </div>
         )}
         {p.rows?.map((r) => {
@@ -427,7 +483,9 @@ function App() {
             </div>
           );
         })}
-        {p.error && p.rows && <p>{p.error}</p>}
+        {status.quota === "previous" && <p>Lectura anterior. No acredita cuota ni sesión actual.</p>}
+        {status.session === "queried" && <p>Metadatos del proveedor consultados. {status.ready ? "Supera el umbral configurado." : "Cuota desconocida, agotada o bajo el umbral."} Cada tarea requiere autorización.</p>}
+        {p.error && p.rows && <p>La última consulta no se pudo completar.</p>}
         <footer>
           <span>
             <Clock3 size={13} /> {p.at ? stamp(p.at) : "Sin lectura"}
@@ -444,29 +502,20 @@ function App() {
           <>
             <h4>Capacidades del adaptador</h4>
             <p>{p.capabilities.join(" · ")}</p>
-            <h4>Modelos anunciados</h4>
+            <h4>{status.session==="queried" ? "Modelos anunciados" : "Modelos de la última lectura (no vigentes)"}</h4>
             <p>{p.models?.join(" · ") || "Sin lista disponible"}</p>
             <h4>Cuenta y acceso</h4>
-            <div className="actions">
-              <button onClick={() => act("download", { id: p.id })}>
-                Instalación oficial ↗
-              </button>
-              <button
-                className="primary"
-                disabled={!p.version || !!pending}
-                onClick={async () => {
-                  waitFor(p.id);
-                  const success = await act("login", { id: p.id });
-                  waitFor("");
-                  if (success)
-                    say("Inicio finalizado. Comprueba la lectura de cuota.");
-                }}
-              >
-                {pending === p.id ? "Esperando acceso…" : "Iniciar sesión"}
-              </button>
-            </div>
-            <p>Si el navegador no se abre, usa Terminal o PowerShell.</p>
+            <p>AgentLazo reutiliza tu sesión de la CLI. Inicia sesión tú mismo en Terminal o PowerShell; no compartas credenciales con la aplicación.</p>
             <pre>{p.id} login</pre>
+            <div className="actions">
+              <button onClick={() => act("download", { id: p.id })}>Instalación oficial ↗</button>
+              <button onClick={() => act("onboardingCopy",{id:p.id},"Comando copiado. Pégalo en tu terminal.")}>Copiar comando de acceso</button>
+              <button className="primary" disabled={!!pending||busy} onClick={async()=>{
+                waitFor(p.id);
+                try {await act("refresh",{id:p.id});} finally {waitFor("");}
+              }}>{pending===p.id?"Consultando…":"Comprobar sesión y cuota"}</button>
+              <button onClick={()=>go(10)}>Abrir Equipo</button>
+            </div>
             <p>
               {p.id === "agy"
                 ? "Usa Google y desactiva Use AI Credits en /config. El modo plan puede requerir continuación manual."
@@ -516,32 +565,17 @@ function App() {
       theme: config.theme === "dark" ? "light" : "dark",
     });
   return (
-    <div className={"shell " + config.theme}>
+    <div className={"shell " + config.theme+(page===10?" alz-team-shell":"")}>
       <aside>
-        <div className="brand">
-          <img src="./icon.png" />
-          AgentBridge
-        </div>
-        <label>ESPACIO LOCAL</label>
-        {pages.map((p, i) => {
-          const Icon = icons[i];
-          return (
-            <button
-              key={p}
-              className={page === i ? "selected" : ""}
-              onClick={() => go(i)}
-            >
-              <Icon size={17} />
-              {p}
-              {i === 3 && !!todo.length && <small>{todo.length}</small>}
-            </button>
-          );
-        })}
+        <div className="brand alz-brand"><img src="./agentlazo-logo.svg" alt="" /><div>AgentLazo<small>Espacio de agentes</small></div></div>
+        <button className="primary alz-new-work" onClick={projects.length ? create : link}><Plus size={16}/> {projects.length ? "Nuevo trabajo" : "Vincular proyecto"}</button>
+        {[["TRABAJO",[10,0,9,3,7]], ["RECURSOS",[1,8,2]], ["SEGUIMIENTO",[4,5,6]]].map(([group,indices]) => <div key={String(group)} className="alz-nav-group"><label>{group}</label>{(indices as number[]).map(i=>{const Icon=icons[i];return <button key={pages[i]} className={page===i?"selected":""} onClick={()=>go(i)} aria-current={page===i?"page":undefined}><Icon size={17}/>{pages[i]}{i===3&&!!todo.length&&<small>{todo.length}</small>}</button>})}</div>)}
+        {projects.length>0&&<div className="alz-nav-group alz-projects"><label>PROYECTOS VINCULADOS</label>{projects.slice(0,5).map(p=><button key={p.id} title={p.name} onClick={()=>{select(p.id);go(2)}}><FolderGit2 size={15}/><span>{p.name}</span></button>)}</div>}
         <div className="grow" />
         <div className="local">
           <ShieldCheck size={18} />
           <div>
-            Datos locales<small>AgentBridge 0.5.1</small>
+            Datos locales · Beta<small>AgentLazo 0.21</small>
           </div>
         </div>
         <button onClick={switchTheme}>
@@ -558,7 +592,7 @@ function App() {
               Detener todo
             </button>
           )}
-          <button
+          {page<7&&<><button
             disabled={busy}
             onClick={async () => {
               spin(true);
@@ -572,58 +606,45 @@ function App() {
           <button className="primary" onClick={projects.length ? create : link}>
             <Plus size={16} />
             {projects.length ? "Nueva tarea" : "Vincular proyecto"}
-          </button>
+          </button></>}
         </header>
-        <main>
+        <main className={page===10?"team-page":page === 7 ? "local-page" : (page===8||page===9) ? "skills-page" : undefined}>
           <h1>{page === 0 ? "Resumen de actividad" : pages[page]}</h1>
           <p>
             {
               [
                 "Cuotas disponibles y trabajo reciente en tus proyectos.",
-                "Estado de las CLI y acceso por suscripción.",
+                "Instala y comprueba las IA que quieras conectar.",
                 "Autoriza solo repositorios de confianza. Cada tarea parte de un commit.",
                 "Selecciona una tarea para revisar el progreso y transferir el trabajo.",
                 "Busca cambios, revisa incidencias y vuelve a la tarea que las originó.",
                 "Consulta cómo cambia tu cuota y cuánto trabajo completa cada agente.",
                 "Preferencias locales y límites de ejecución.",
+                "Chat privado, archivos y parámetros de tus modelos Ollama.",
+                "Biblioteca compartida de habilidades.",
+                "Espacios gestionados y asignación de skills.",
               ][page]
             }
           </p>
           {page === 0 &&
             (!projects.length ||
-              !projects.some(
-                (p) => p.connection?.registered?.length === 2,
-              )) && (
+              !providers.some(p=>p.connectionState?.ready)) && (
               <section>
                 <h3>Configura este equipo</h3>
                 <p>
-                  Instala las herramientas oficiales en este ordenador, inicia
-                  sesión y conecta un proyecto. Puedes usar una carpeta nueva
-                  sin publicar nada.
+                  Elige una IA y comprueba su conexión. Para el trabajo con CLI vincula un repositorio de confianza; el chat con Ollama funciona sin Git. No es necesario registrar MCP.
                 </p>
                 <div className="actions">
                   <button onClick={() => go(1)}>
-                    1 · Cuentas y herramientas
+                    1 · Conectar agentes
                   </button>
                   <button className="primary" onClick={() => go(2)}>
-                    2 · Proyecto y conexión MCP
+                    2 · Vincular proyecto Git
                   </button>
                 </div>
               </section>
             )}
-          {page === 1 && (
-            <section>
-              <h3>Requisitos del equipo</h3>
-              <p>
-                Necesitas Git, Codex CLI y Antigravity CLI (agy). Tras
-                instalarlos, vuelve a abrir AgentBridge y pulsa Actualizar. Usa
-                el acceso de ChatGPT y de Google, sin claves API.
-              </p>
-              <button onClick={() => act("download", { id: "git" })}>
-                Descargar Git ↗
-              </button>
-            </section>
-          )}
+          {page === 1 && <OnboardingPanel call={call} act={act} go={go}/>}
           {!!requests.length && (
             <section>
               <h3>Solicitudes MCP · {requests.length}</h3>
@@ -673,7 +694,7 @@ function App() {
                 <h2 className="grow">
                   {page ? "Integraciones" : "Cuota restante"}
                 </h2>
-                <small>Actualización cada {config.minutes} min</small>
+                <small>Consulta manual · vigencia {config.minutes * 2} min</small>
               </div>
               <div className="grid2">{providers.map(card)}</div>
               <div className="recommend">
@@ -758,30 +779,8 @@ function App() {
                   <h4>{proj.root}</h4>
                   <section>
                     <h3>Conexión compartida</h3>
-                    <p>
-                      AgentBridge localiza los datos y registra el servidor de
-                      solo lectura en las dos CLI. Reinicia sus sesiones después
-                      de conectar.
-                    </p>
-                    <button
-                      className="primary"
-                      disabled={!!pending}
-                      onClick={async () => {
-                        waitFor("mcp");
-                        const result = await act("connect", { project });
-                        waitFor("");
-                        if (result)
-                          say(
-                            result.registered.length === 2
-                              ? "Registro confirmado en ambas CLI"
-                              : "Revisa las herramientas pendientes en Agentes",
-                          );
-                      }}
-                    >
-                      {pending === "mcp"
-                        ? "Comprobando…"
-                        : "Conectar Codex y Antigravity"}
-                    </button>
+                    <p>Conecta Codex y Antigravity desde Agentes. Puedes usar el equipo y este repositorio sin registrar MCP global. Para proteger otras instalaciones, esta preview no altera la configuración global de CLI.</p>
+                    <div className="actions"><button onClick={()=>go(1)}>Conectar agentes</button><button className="primary" onClick={()=>go(10)}>Abrir Equipo</button></div>
                     {proj.connection && (
                       <>
                         <h4>
@@ -791,8 +790,8 @@ function App() {
                           <p key={id}>
                             {name(id)} ·{" "}
                             {proj.connection.registered.includes(id)
-                              ? "Registro verificado"
-                              : "Sin confirmar. Instala la CLI y vuelve a conectar."}
+                              ? "Registro histórico"
+                              : "Sin registro confirmado"}
                           </p>
                         ))}
                       </>
@@ -842,9 +841,10 @@ function App() {
                   </form>
                   <h4>Servidor MCP</h4>
 
-                  <button onClick={() => act("mcp", { project })}>
-                    {proj.mcp ? "Revocar acceso MCP" : "Autorizar MCP"}
+                  <button disabled title="Registro global no disponible en esta preview">
+                    {proj.mcp ? "Registro MCP histórico" : "MCP global no disponible"}
                   </button>
+                  <small>La colaboración gestionada en Equipo no requiere este registro.</small>
                   <h4>Worktrees</h4>
                   {tasks
                     .filter((t) => t.project === project && t.dir)
@@ -964,6 +964,9 @@ function App() {
               </button>
             </section>
           )}
+          <div hidden={page !== 7}><LocalPanel active={page === 7} /></div>
+          <div hidden={page!==8&&page!==9} className="alz-sk-host"><SkillsPanel active={page===8||page===9} view={page === 9 ? "workspaces" : "skills"} /></div>
+          <div hidden={page!==10} className="alz-team-host"><TeamPanel active={page===10} openClassic={go} openClassicTask={openClassicTask}/></div>
         </main>
       </div>
       {modal && (
@@ -1115,14 +1118,14 @@ function App() {
                     ? " · " + current.flow.step + "/" + current.flow.total
                     : ""}
                 </small>
-                <Reply
+                {current.groupOrigin ? <p className="lp-notice">Tarea de equipo. La ejecución requiere aprobación individual; no se cambia de destinatario ni se transfiere automáticamente.</p> : <Reply
                   key={current.id}
                   t={current}
                   enabled={
                     !!projects.find((p) => p.id === current.project)?.mcp
                   }
                   send={(x) => act("reply", x)}
-                />
+                />}
                 <details open={active(current) || undefined}>
                   <summary>Detalles, checkpoints y acciones</summary>
                   <p>
@@ -1160,6 +1163,7 @@ function App() {
                           current.status !== "Completada" ||
                           !["run", "cancel", "complete"].includes(op),
                       )
+                      .filter((op) => !current.groupOrigin || !["checkpoint","handoff","complete","integrate","prepare"].includes(op))
                       .map((op) => (
                         <button
                           key={op}
@@ -1213,8 +1217,14 @@ function App() {
           </section>
         </div>
       )}
+      {firstRunWarning && (
+        <div className="toast first-run-warning" role="alert">
+          <span>{firstRunWarning}</span>
+          <button type="button" onClick={() => warnFirstRun("")} aria-label="Cerrar aviso de configuración"><X size={14}/></button>
+        </div>
+      )}
       {msg && (
-        <button className="toast" onClick={() => say("")}>
+        <button className="toast" aria-live="polite" onClick={() => say("")}>
           {msg}
           <X size={14} />
         </button>
@@ -1222,4 +1232,4 @@ function App() {
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(<><App /><LaunchSplash /></>);

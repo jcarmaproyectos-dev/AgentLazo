@@ -1,0 +1,405 @@
+.alz-sk {
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  max-height: calc(100dvh - 100px);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  color: var(--f);
+  background: var(--nav);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.alz-sk * {
+  box-sizing: border-box;
+}
+.alz-sk-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.alz-sk-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  color: var(--accent);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--tint);
+}
+.alz-sk h2,
+.alz-sk h3,
+.alz-sk h4,
+.alz-sk p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.alz-sk h2 {
+  font-size: 19px;
+  line-height: 1.2;
+  letter-spacing: -0.4px;
+}
+.alz-sk h3 {
+  font-size: 17px;
+  line-height: 1.32;
+}
+.alz-sk h4 {
+  font-size: 14px;
+  line-height: 1.4;
+  margin-top: 3px;
+}
+.alz-sk .alz-sk-kicker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.085em;
+}
+.alz-sk .alz-sk-reload {
+  margin-left: auto;
+  background: transparent;
+  padding: 7px;
+}
+.alz-sk-board {
+  display: grid;
+  grid-template-columns: minmax(135px, 0.85fr) minmax(205px, 2fr) minmax(
+      145px,
+      1fr
+    );
+  flex: 1;
+  min-height: 0;
+}
+.alz-sk-rail,
+.alz-sk-main,
+.alz-sk-inspect {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  padding: 15px 13px;
+  scrollbar-color: var(--line) transparent;
+}
+.alz-sk-rail,
+.alz-sk-main {
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 13px;
+}
+.alz-sk-main {
+  padding: 17px clamp(13px, 2cqw, 26px);
+  background: var(--bg);
+  border-inline: 1px solid var(--line);
+}
+.alz-sk-inspect h3 {
+  margin-top: 12px;
+  font-size: 15px;
+}
+.alz-sk p,
+.alz-sk small,
+.alz-sk dt {
+  color: var(--muted);
+}
+.alz-sk p {
+  line-height: 1.55;
+  font-size: 13px;
+}
+.alz-sk label {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  color: var(--f);
+  font-size: 12px;
+  margin: 0;
+  font-weight: 550;
+}
+.alz-sk input,
+.alz-sk select {
+  min-width: 0;
+  width: 100%;
+  font-size: 13px;
+  padding: 7px 8px;
+  color: var(--f);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.alz-sk .alz-sk-search {
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  padding-left: 7px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--muted);
+  background: var(--bg);
+}
+.alz-sk-search input {
+  border: none;
+  background: transparent;
+  padding-left: 0;
+}
+.alz-sk .alz-sk-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.alz-sk-group > span,
+.alz-sk dt {
+  font-size: 11px;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+.alz-sk-group > span {
+  color: var(--muted);
+}
+.alz-sk button {
+  min-width: 0;
+  height: auto;
+  flex-shrink: 0;
+  white-space: normal;
+  line-height: 1.3;
+  text-align: start;
+  padding: 7px 9px;
+  gap: 6px;
+  margin: 0;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+.alz-sk button svg,
+.alz-sk-search svg {
+  flex: none;
+}
+.alz-sk-group button {
+  justify-content: flex-start;
+  background: transparent;
+  border-color: transparent;
+  width: 100%;
+}
+.alz-sk-group button[aria-pressed="true"] {
+  background: var(--tint);
+  border-color: var(--line);
+  color: var(--accent);
+}
+.alz-sk-group button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.alz-sk button:hover:enabled {
+  background: var(--hover);
+  border-color: var(--muted);
+}
+.alz-sk button:disabled {
+  cursor: default;
+}
+.alz-sk button:focus-visible,
+.alz-sk :is(input, select, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.alz-sk .alz-sk-add {
+  margin-top: auto;
+}
+.alz-sk-main > button {
+  align-self: flex-start;
+}
+.alz-sk .alz-sk-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.alz-sk .alz-sk-primary {
+  color: var(--f);
+  background: var(--tint);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.alz-sk .alz-sk-note {
+  background: var(--nav);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 12px;
+}
+.alz-sk .alz-sk-rule {
+  height: 1px;
+  flex: none;
+  margin: 1px 0;
+  background: var(--line);
+}
+.alz-sk dl {
+  margin: 8px 0 12px;
+}
+.alz-sk dt {
+  margin: 10px 0 2px;
+}
+.alz-sk dd {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.alz-sk dd small {
+  display: block;
+}
+.alz-sk code,
+.alz-sk pre {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.alz-sk pre {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--nav);
+  color: var(--f);
+  white-space: pre-wrap;
+  overflow: visible;
+}
+.alz-sk summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--accent);
+}
+.alz-sk details > pre {
+  margin-top: 6px;
+}
+.alz-sk ul {
+  padding-inline-start: 16px;
+  margin: 6px 0;
+  font-size: 12px;
+  word-break: break-word;
+}
+.alz-sk-message {
+  flex: none;
+  padding: 6px 13px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  background: var(--nav);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  max-height: 70px;
+  overflow: auto;
+}
+.alz-sk .alz-sk-error {
+  color: var(--f);
+  border-inline-start: 3px solid #d78068;
+}
+@container (max-width:610px) {
+  .alz-sk-board {
+    grid-template-columns: minmax(110px, 0.65fr) minmax(165px, 1.3fr) minmax(
+        125px,
+        0.8fr
+      );
+  }
+  .alz-sk-rail,
+  .alz-sk-main,
+  .alz-sk-inspect {
+    padding: 10px 8px;
+  }
+  .alz-sk-rail,
+  .alz-sk-main {
+    gap: 9px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .alz-sk button {
+    transition: none;
+  }
+}
+.alz-sk .alz-sk-integrity {
+  display: block;
+  font-size: 11px;
+  margin: 2px 0 5px;
+  font-weight: 600;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.alz-sk .alz-sk-integrity-warn {
+  color: var(--f);
+  border-left: 2px solid #d78068;
+  padding-left: 6px;
+}
+/* Curated directory: information and consented previews, never automatic installation. */
+.alz-sk-directory-nav{display:grid;grid-template-columns:1fr;gap:4px}
+.alz-sk-directory-nav button[aria-pressed=true]{background:var(--tint);border-color:var(--accent);color:var(--f)}
+.alz-sk-directory-count{font-size:11px;color:var(--muted)}
+.alz-sk-directory-list{display:grid;gap:9px;min-width:0}
+.alz-sk-directory-card{display:flex;flex-direction:column;gap:6px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);overflow-wrap:anywhere}
+.alz-sk-directory-card h4,.alz-sk-directory-card p{margin:0}
+.alz-sk-directory-card small{font-size:11px;line-height:1.4}
+.alz-sk-directory-card .alz-sk-kicker{display:block;letter-spacing:0;font-size:10px}
+.alz-sk-directory-card .alz-sk-buttons{display:flex;flex-wrap:wrap;gap:6px;margin-top:3px}
+.alz-sk-board.is-directory{grid-template-columns:minmax(140px,215px) minmax(0,1fr)}
+.alz-sk-board.is-directory .alz-sk-main{border-right:none}
+.alz-sk-board.is-directory .alz-sk-directory-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));align-items:start}
+@container (max-width:610px){.alz-sk-board.is-directory{grid-template-columns:minmax(110px,135px) minmax(0,1fr)}}
+.alz-firebase-connector{display:flex;flex-direction:column;gap:12px;min-width:0;max-width:740px}
+.alz-firebase-connector>button{align-self:flex-start}
+.alz-firebase-connector code{overflow-wrap:anywhere;white-space:normal}
+.alz-firebase-connector .alz-sk-directory-card>button{align-self:flex-start}
+.alz-firebase-connector{max-width:none}
+.alz-firebase-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));align-items:start;gap:10px;min-width:0}
+.alz-firebase-steps article{height:100%;gap:8px;min-width:0}
+.alz-firebase-steps article button{white-space:normal;overflow-wrap:anywhere;max-width:100%;text-align:left}
+.alz-firebase-steps article p{line-height:1.42;font-size:12px}
+
+/* Skill identity: static local vectors; the name is the accessible label. */
+.alz-sk-directory-title{display:flex;align-items:center;gap:11px;min-width:0}
+.alz-sk-directory-title>div{flex:1;min-width:0}
+.alz-sk-directory-title h4{font-size:14px;line-height:1.35;margin-bottom:3px}
+.alz-sk-directory-title .alz-sk-kicker{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.alz-sk-skill-heading{display:flex;align-items:center;gap:10px;overflow-wrap:anywhere}
+.alz-sk .alz-skill-icon{width:42px;height:42px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 42px;border-radius:10px;background:var(--tint);border:1px solid var(--line);color:var(--accent);overflow:hidden}
+.alz-sk .alz-skill-icon>svg{width:23px;height:23px;flex:none}
+.alz-sk .alz-skill-icon.compact{width:25px;height:25px;flex-basis:25px;border-radius:6px}
+.alz-sk .alz-skill-icon.compact>svg{width:14px;height:14px}
+.alz-sk .alz-skill-icon.is-brand-icon{background:#f4f6f7;color:#172125}
+.alz-sk [data-skill-icon="react"]{background:#11343e;color:#61dafb}
+.alz-sk [data-skill-icon="vite"]{background:#262245;color:#a8a6ff}
+.alz-sk [data-skill-icon="vitest"]{background:#283819;color:#a4d64d}
+.alz-sk [data-skill-icon="supabase"]{background:#15352e;color:#3fcf8e}
+.alz-sk [data-skill-icon="firebase"]{background:#fff2df;color:#252525}
+.alz-sk [data-skill-icon="gsap"]{background:#112e1b;color:#0ae448}
+.alz-sk [data-skill-icon="mail"]{color:#f18a81}
+.alz-sk [data-skill-icon="calendar"],.alz-sk [data-skill-icon="document"]{color:#84aaff}
+.alz-sk [data-skill-icon="sheet"]{color:#62c893}
+.alz-sk [data-skill-icon="presentation"],.alz-sk [data-skill-icon="pdf"]{color:#f2a76e}
+.alz-sk [data-skill-icon="folder"]{color:#e2c478}
+
+/* Publisher-supplied artwork, offline and unmodified. Keep neutral backing. */
+.alz-sk .alz-skill-icon.has-artwork{background:#f4f6f7;border:1px solid var(--line);width:48px;height:48px;flex-basis:48px;padding:4px}
+.alz-sk .alz-skill-icon.has-artwork>img{display:block;width:100%;height:100%;object-fit:contain;flex:none;border-radius:4px}
+.alz-sk .alz-skill-icon.has-artwork.compact{width:25px;height:25px;flex-basis:25px;padding:2px}
+
+/* Collections represent one reviewed repository. Expanded entries keep separate consent. */
+.alz-sk-directory-list>.alz-sk-collection-card{gap:10px;display:flex}
+.alz-sk-directory-list>.alz-sk-collection-card.is-expanded{grid-column:1/-1}
+.alz-sk .alz-sk-collection-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin-top:auto;color:var(--f);background:var(--tint);border-color:var(--line);font-weight:650}
+.alz-sk .alz-sk-collection-toggle svg{flex:none;transition:transform .15s ease}
+.alz-sk .alz-sk-collection-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
+.alz-sk-collection-entries{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:9px;min-width:0;padding-top:8px;border-top:1px solid var(--line);align-items:start}
+.alz-sk-directory-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;min-width:0}
+.alz-sk-directory-filters label{min-width:0}
+.alz-sk-directory-filters select{width:100%;min-width:0}
+@container (max-width:480px){.alz-sk-directory-filters{grid-template-columns:1fr}}
+.alz-sk .alz-skill-icon[data-skill-artwork="flutter"]{padding:9px}
+@media (prefers-reduced-motion:reduce){.alz-sk .alz-sk-collection-toggle svg{transition:none}}

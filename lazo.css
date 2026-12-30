@@ -1,0 +1,425 @@
+.shell {
+ --bg:#17181a;--nav:#1b1c21;--card:#222326;--line:#2e2f32;--f:#f2f2f3;--muted:#b1b2b5;
+ --reading:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+ --accent:#54dffe;--hover:#28292d;--tint:#2d2e33;--action:#56ffcc;--ink:#101010;--warm:#daa5ff;
+ --ease:cubic-bezier(.2,.8,.2,1);--shadow:0 6px 20px #0002;
+ font-family:var(--reading);font-variant-numeric:tabular-nums;
+ accent-color:var(--accent);scrollbar-width:thin;scrollbar-color:var(--line) transparent
+}
+.shell.light {
+ --bg:#fff;--nav:#f7f7f5;--card:#fff;--line:#dededb;--f:#1c1c1b;--muted:#60605e;
+ --accent:#00657b;--hover:#ededeb;--tint:#e9e9e6;--action:#006855;--ink:#fff;--warm:#773a99;--shadow:0 5px 18px #13382a0b
+}
+.shell *{scrollbar-color:inherit;scrollbar-width:thin}
+.shell ::selection{background:var(--action);color:var(--ink)}
+.shell :is(h1,h2,.team-brand b,.alz-brand,.team-empty b){font-family:"Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.03em}
+.shell .team-brand b{font-size:18px}
+.shell .team-brand small{color:var(--warm);font-size:10px}
+.shell .team-global-sub{font-size:12px;padding-left:14px;border-left:1px solid var(--line)}
+.shell .team-global{padding-inline:17px}
+.shell .team-global-badge{background:var(--tint);color:var(--accent);font-size:11px}
+.shell .team-panel{grid-template-rows:56px minmax(0,1fr)}
+.shell :is(.team-sidebar,.team-inspector){padding:16px 13px;gap:11px}
+.shell .team-kicker{font-size:12px;letter-spacing:0;color:var(--f)}
+.team-panel :is(.team-empty p,.team-heading-title p,.team-sidebar small,.team-inspector small,.team-room>small,.team-classic summary){font-size:12px;line-height:1.55}
+.shell .team-heading-title h2{font-size:17px}
+.shell .team-head{padding-block:13px}
+.shell .team-sidebar .team-new{background:var(--tint);color:var(--accent);padding:10px 12px;border-color:transparent}
+.shell .team-room>.team-empty{background:var(--bg);overflow:auto;justify-content:safe center}
+.lazo-orbit{width:56px;height:auto;margin-bottom:12px}
+.shell .team-room>.team-empty b{font-size:clamp(20px,2vw,29px);line-height:1.2;text-wrap:balance}
+.shell .team-room>.team-empty p{max-width:395px;font-size:14px;line-height:1.6;text-wrap:balance;margin:0 0 12px}
+.shell .team-room>.team-empty button{min-width:144px;padding:10px 18px;font-size:14px}
+.shell .team-room>.team-empty button:disabled{background:transparent;border-color:transparent}
+.shell .team-empty{gap:12px}
+.shell :is(.team-inspector,.lp,.alz-sk,.team-sidebar,.team-room) button{font-size:12.5px}
+.shell .team-inspector .team-empty p{max-width:190px}
+.shell .team-inspector .team-empty>svg{width:26px;height:26px}
+.shell .alz-brand img{width:35px}
+.shell .alz-nav-group label{letter-spacing:.08em;font-size:10px}
+.shell aside button.selected{background:var(--tint);color:var(--accent);box-shadow:inset 3px 0 var(--accent)}
+.shell main h1{font-size:29px}
+.shell :is(article:not(.team-message),.stats>div,.lp-config,.lp-chat,.alz-sk-directory-card){border-radius:8px;box-shadow:none}
+.shell :is(.team-bubble,.bubble,.lp-message){line-height:1.6;border-radius:14px}
+.shell :is(.mine .bubble,.lp-message.user){background:var(--tint);color:var(--f)}
+.shell .team-composer{border-color:var(--line);box-shadow:var(--shadow)}
+.shell .team-composer:focus-within{border-color:var(--accent)}
+.shell .toast{background:var(--card);color:var(--f);border:1px solid var(--line);border-left:4px solid var(--accent);box-shadow:0 12px 32px #0003;padding:14px 18px;border-radius:12px;z-index:100}
+.shell .overlay{backdrop-filter:blur(4px)}
+.shell .dialog{border-radius:18px;box-shadow:0 16px 50px #0004}
+.shell :is(button,input,textarea,select,summary,a,[role=button],.team-composer,.team-agent,.task,.alz-sk-directory-card){
+ transition:background-color .16s,border-color .16s,color .16s,box-shadow .16s,opacity .16s,scale .28s cubic-bezier(.22,1.4,.36,1),translate .24s var(--ease)
+}
+.shell button{border-radius:7px}
+.shell button:disabled{cursor:not-allowed}
+.shell button:hover:enabled{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.shell :is(button.primary,button.team-primary,button.team-send-pill,button.alz-sk-primary,button.browser-primary){
+ background:var(--action)!important;color:var(--ink)!important;border-color:transparent!important;font-weight:650
+}
+.shell :is(button.primary,button.team-primary,button.team-send-pill,button.alz-sk-primary,button.browser-primary):hover:enabled{
+ background:color-mix(in srgb,var(--action) 90%,var(--ink))!important;box-shadow:0 4px 14px color-mix(in srgb,var(--action) 18%,transparent)
+}
+.shell :is(button.primary,.team-primary,.team-send-pill,.alz-sk-primary,.browser-primary) svg{color:inherit}
+.shell :is(input,textarea,select):hover:enabled{border-color:var(--muted)}
+.shell :is(button,input,select,textarea,summary,a,[tabindex]):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.shell :is(input,textarea)::placeholder{color:var(--muted)}
+.shell :is(summary,a):hover{color:var(--accent)}
+.shell .lazo-control label{display:flex;flex-direction:column;gap:4px;min-width:0}
+.shell .lp-config input.lazo-range{appearance:none;display:block;width:100%;margin:1px 0;height:18px;min-height:0;padding:0;border:0;cursor:pointer;background:linear-gradient(to right,var(--accent) clamp(0%,var(--pct),100%),var(--line) 0) center/100% 4px no-repeat}
+.lazo-range::-webkit-slider-thumb{appearance:none;width:12px;height:12px;border-radius:50%;background:var(--action);box-shadow:0 1px 4px #0003;transition:scale .16s,box-shadow .16s}
+.lazo-range:enabled:is(:hover,:active)::-webkit-slider-thumb{scale:1.25;box-shadow:0 0 0 4px var(--tint)}
+.lazo-range:disabled{opacity:.5}
+
+@keyframes rise{from{opacity:0;translate:0 7px}}
+@keyframes reveal{from{opacity:0}}
+@keyframes alert-in{from{opacity:0;translate:0 12px;scale:.98}}
+@keyframes knot{from{opacity:0;scale:.91}}
+@media(prefers-reduced-motion:no-preference){
+ .shell :is(button:enabled,summary,a,[role=button]):active{scale:.966;transition-duration:75ms}
+ .shell button:enabled:hover:is(.primary,.team-primary,.team-send-pill,.alz-sk-primary,.browser-primary){translate:0 -1px}
+ .shell button>svg{transition:translate .18s var(--ease),rotate .2s var(--ease)}
+ .shell button:enabled:hover>svg.lucide-plus{rotate:90deg}
+ .shell button:enabled:hover>svg.lucide-refresh-cw{rotate:42deg}
+ .shell aside button:enabled:hover>svg{translate:2px 0}
+ .shell :is(.line:has(.bubble),.lp-message):nth-last-child(1 of .line,.lp-message),.shell :is(.dialog,.team-preview,.team-room-form,.team-form,.lp-attachments,.team-handoff-card){animation:rise .28s cubic-bezier(.16,1,.3,1)}
+ .shell :is(.toast,.lp-notice,.team-notice,.alz-sk-message,[role=alert]){animation:alert-in .32s cubic-bezier(.16,1,.3,1)}
+ .shell :is(.overlay,.team-panel,.lp,.alz-sk,.browser-panel,main>h1,details[open]>*:not(summary)){animation:reveal .16s ease-out}
+ .shell .lazo-orbit{animation:knot .42s var(--ease)}
+ .shell :is(.track i,.track>div,.paceMark,.chart i){transition:width .32s var(--ease),left .32s var(--ease),height .32s var(--ease)}
+ .shell input[type=checkbox]:checked{animation:knot .18s var(--ease)}
+ .shell input.lazo-range::-webkit-slider-thumb{transition:scale .23s cubic-bezier(.2,1.45,.35,1),box-shadow .2s}
+}
+@media(prefers-reduced-motion:reduce){
+ .shell *,.shell *::before,.shell *::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+ .shell .lazo-range::-webkit-slider-thumb{transition:none!important;scale:1!important}
+}
+@media(max-height:620px){.shell .team-panel{grid-template-rows:46px minmax(0,1fr)}.shell .team-empty{gap:6px}.lazo-orbit{width:40px;margin:0}.shell .team-room>.team-empty p{margin:0;font-size:13px}}
+@media(max-width:1100px){.shell .team-global{gap:6px;padding-inline:9px}.shell .team-brand small{display:none}.shell :is(.team-sidebar,.team-inspector){padding:10px 8px}}
+.shell.light :is(.warn,.badge.warn,.lp-trunc-warn){color:#87450b}
+.shell.light :is(.ok,.local svg,.lp-health,.browser-good){color:#00634f}
+.shell.light :is(.danger,.lp-error,.team-error,.alz-sk-error){color:#a22734}
+.shell .team-message{box-shadow:none}
+
+.shell .team-panel .team-kicker button{min-width:24px}
+@media(prefers-reduced-motion:no-preference){
+ .shell :is(.team-agents,.team-rooms,.lp-list,.alz-sk-rail) button:hover:enabled{translate:2px 0}
+ .shell :is(.team-agent,.team-profile,.team-tool-receipt,.team-skill-preview,.lp-tool-events,.lp-skill-preview,.browser-preview,.alz-sk-inspect,.team-notice,.team-error,.lp-error,[role=status]){animation:reveal .16s ease-out}
+ .shell details::details-content{transition:opacity .15s,content-visibility .15s allow-discrete;opacity:0}
+ .shell details[open]::details-content{opacity:1}
+}
+/* A quiet reading surface, with the three launch colors reserved for cues. */
+.shell .team-room>.team-welcome{
+ align-items:flex-start;text-align:left;padding-inline:clamp(24px,8cqw,128px);
+}
+.shell .team-room>.team-welcome b{
+ font:normal clamp(25px,3cqw,36px)/1.14 Georgia,"Times New Roman",serif;
+ letter-spacing:-.03em;max-width:19ch
+}
+.shell .team-room>.team-welcome p{font-size:15px;max-width:42ch;text-wrap:pretty}
+.shell .team-room>.team-welcome button:disabled:not(.team-primary){display:none}
+.shell .team-welcome button:not(.team-primary):enabled{order:1}
+.shell .team-panel .team-primary-nav button[aria-current=page]{
+ color:var(--f);border-color:transparent;border-radius:0;background:transparent;
+ box-shadow:inset 0 -2px var(--accent)
+}
+.shell .team-primary-nav button:hover:enabled{border-color:transparent}
+.shell .team-rooms button[aria-pressed=true]{background:var(--tint);color:var(--f)}
+.shell .team-global-badge{background:transparent;color:var(--muted)}
+.shell .team-primary-nav button,.shell .team-rooms button,.shell .team-agents button{font-weight:500}
+.shell .team-heading-title h2{letter-spacing:-.02em;font-weight:600}
+.shell .team-palette{gap:7px}
+.shell .team-palette button{border-radius:50%;width:21px;height:21px}
+.shell .team-palette button[aria-pressed=true]{outline-color:var(--f);outline-offset:2px}
+.shell .stats{gap:0;border-block:1px solid var(--line);padding-block:7px}
+.shell .stats button{background:transparent;border:none;border-radius:0}
+.shell .stats button+button{border-left:1px solid var(--line)}
+.shell .stats button:hover{background:var(--hover)}
+.shell .stats button svg{color:var(--muted)}
+.shell .team-composer{border-radius:21px;padding:12px 15px;box-shadow:none}
+.shell .team-composer:focus-within{box-shadow:0 0 0 1px var(--accent)}
+.shell .team-stream .team-message .team-bubble{border-radius:21px}
+.shell .team-stream .team-message .team-msg-meta{font-size:13px}
+.shell .team-stream .team-message{--origin:left bottom;--from:-5px}
+.shell .team-stream .team-message.mine{--origin:right bottom;--from:5px}
+@keyframes team-arrive{
+ from{opacity:0;transform:translate(var(--from),10px) scale(.978)}
+ 65%{opacity:1}
+ to{opacity:1;transform:none}
+}
+@media(prefers-reduced-motion:no-preference){
+ .shell .team-message.team-arriving{
+  transform-origin:var(--origin);animation:team-arrive .31s cubic-bezier(.16,1,.3,1) backwards
+ }
+ .shell .team-palette button:hover:enabled{scale:1.12}
+ .shell .team-palette button[aria-pressed=true]{animation:knot .25s cubic-bezier(.2,1.8,.4,1)}
+ .shell .team-send-pill:enabled:hover svg{translate:0 -2px}
+ .shell .team-rooms button[aria-pressed=true] svg{color:var(--accent)}
+ .shell .lazo-range:enabled:active::-webkit-slider-thumb{scale:1.45}
+}
+@media(max-height:610px){
+ .shell .team-room>.team-welcome{padding-block:12px}
+ .shell .team-room>.team-welcome b{font-size:23px}
+ .shell .team-welcome .lazo-orbit{width:32px}
+}
+.shell .team-panel .team-avatar{background:var(--agent-color);color:var(--speaker-text);border:0}
+.shell .team-panel .team-stream{gap:14px;padding-block:14px}
+.shell .team-stream .mine .team-avatar{background:#303030;color:#fff}
+.shell .team-composer .team-recipients button{font-size:12px;border-color:transparent;padding-inline:4px}
+.shell .team-composer .team-recipients button:enabled:hover{color:var(--accent);background:var(--hover)}
+.shell .team-composer .team-actions small{font-size:11.5px}
+.shell .team-composer .team-send-pill{border-radius:8px}
+.shell:not(.light) .team-composer{border-color:var(--line)}
+.shell:not(.light) .team-composer:focus-within{border-color:var(--accent)}
+/* Desktop hierarchy sampled from the supplied reference. */
+.shell:not(.light) .team-inspector{background:var(--bg)}
+.shell:not(.light) .team-composer,
+.shell:not(.light) .lp-compose,
+.shell:not(.light) .composer textarea{background:#353638;border-color:#404144;box-shadow:none}
+.shell:not(.light) .team-composer:focus-within{border-color:#747578;box-shadow:none}
+.shell:not(.light) .team-composer :is(select,.team-recipients button){background:transparent;color:var(--f);border-color:transparent}
+.shell:not(.light) .team-composer select option{background:#353638;color:var(--f)}
+.shell:not(.light) .team-composer select:hover:enabled{background:#444548}
+.shell:not(.light) .team-composer-pills{border-color:#454649}
+.shell .team-composer textarea{font-size:15px;line-height:1.55}
+.shell .team-panel .team-sidebar .team-new:not(:hover){
+ background:transparent!important;color:var(--f)!important;font-size:14px;padding-inline:7px
+}
+.shell .team-panel .team-sidebar .team-new:hover:enabled{background:var(--hover)!important;color:var(--f)!important;box-shadow:none}
+.shell .team-rooms button,.shell .team-agents button{font-size:13.5px}
+.shell .team-panel .team-kicker{color:var(--muted);font-size:12.5px}
+.shell .team-panel .team-inspector .team-kicker{color:var(--f);font-size:14px}
+.shell .team-panel .team-inspector .team-catalog{background:transparent;justify-content:flex-start;border-color:transparent;padding-inline:5px;color:var(--muted)}
+.shell .team-panel .team-inspector .team-catalog:hover:enabled{background:var(--hover);color:var(--f)}
+.shell .team-panel .team-room{border-radius:13px 0 0 0}
+.shell .team-panel .team-head{border-bottom-color:transparent}
+.shell .team-panel .team-composer .team-send-pill:disabled{background:var(--f)!important;color:var(--bg)!important;opacity:.72}
+.shell:not(.light) .lp-compose textarea{background:transparent;color:var(--f)}
+
+.team-primary-nav :is(.alz-ticket,.alz-done,.alz-dot,.alz-scan){opacity:0}
+/* Movimiento limitado a la cabecera de Equipo. Cada entrada activa un ciclo. */
+.team-primary-nav .alz-leaf {opacity:0;transform-origin:12px 12px;fill:currentColor;stroke-width:1.3}
+@media (prefers-reduced-motion:no-preference) {
+ .team-primary-nav button>svg {overflow:visible}
+ .team-primary-nav button:enabled:is(:hover,:focus-visible)>svg {
+   color:var(--accent);
+   /* Una tarjeta recorre las tres columnas y termina en una marca de verificación. */
+   &.lucide-columns-3 {
+     & > path:not(.alz-done){animation:alz-dividers 930ms ease}
+     & .alz-ticket{animation:alz-ticket 930ms ease-in-out}
+     & .alz-done{animation:alz-done 930ms ease;stroke-dasharray:20;stroke-width:3}
+   }
+   /* Pulso de entrada, barrido del núcleo y señal de salida. */
+   &.lucide-cpu {
+     & > path:not(.alz-scan){animation:alz-pin 390ms ease;transform-origin:center}
+     & > path:nth-child(n+8):nth-child(-n+10){animation-delay:450ms}
+     & > path:is(:nth-child(-n+4),:nth-child(n+11):nth-child(-n+12)){animation-delay:210ms}
+     & rect:last-of-type{animation:alz-process 860ms ease;transform-origin:center}
+     & .alz-scan{animation:alz-scan 860ms ease;stroke-width:3}
+   }
+   /* Las barras aparecen de izquierda a derecha y el punto recorre la tendencia. */
+   &.lucide-chart-no-axes-combined {
+     & path:not(:nth-child(4)){transform-origin:12px 21px;animation:alz-bars 470ms ease backwards}
+     & path:nth-child(6){animation-delay:75ms}
+     & path:nth-child(1){animation-delay:150ms}
+     & path:nth-child(2){animation-delay:225ms}
+     & path:nth-child(3){animation-delay:300ms}
+     & path:nth-child(4){stroke-dasharray:29;animation:alz-trend 940ms linear}
+     & .alz-dot{animation:alz-point 940ms linear}
+   }
+   &.lucide-users circle {animation:alz-nod 560ms ease}
+   &.lucide-users path:nth-child(2) {animation:alz-nod 540ms 130ms ease}
+   &.lucide-layout-dashboard rect {transform-box:fill-box;transform-origin:center;animation:alz-tile 450ms ease}
+   &.lucide-layout-dashboard rect:nth-child(2){animation-delay:80ms}
+   &.lucide-layout-dashboard rect:nth-child(3){animation-delay:160ms}
+   &.lucide-layout-dashboard rect:nth-child(4){animation-delay:240ms}
+   &.lucide-layers path:first-child {animation:alz-lift 630ms ease}
+   &.lucide-layers path:last-child {animation:alz-lift 630ms ease;--dy:3px}
+   &.lucide-bot path:nth-last-child(-n+2){animation:alz-blink 620ms ease;transform-origin:12px 14px}
+   &.lucide-bot path:first-child {animation:alz-antenna 620ms ease;transform-origin:12px 8px}
+   &.lucide-book-open .alz-leaf {animation:alz-flip 520ms ease-in-out}
+   &.lucide-book-open .alz-leaf:last-child {animation-delay:240ms}
+   &.lucide-folder-git-2 path:first-child {animation:alz-branch 710ms ease}
+   &.lucide-folder-git-2 circle:last-child {animation:alz-tile 400ms 300ms ease;transform-box:fill-box;transform-origin:center}
+   &.lucide-history path:last-child {animation:alz-clock 840ms ease-in-out;transform-origin:12px 12px}
+   &.lucide-settings {animation:alz-gear 720ms ease;transform-origin:center}
+ }
+ .team-browser-button:enabled:is(:hover,:focus-visible) .lucide-globe path:first-of-type {animation:alz-world 800ms ease;transform-origin:center}
+ .shell .team-policy button:enabled:is(:hover,:focus-visible)>svg.lucide-refresh-cw {rotate:none;animation:alz-spin 680ms ease;transform-origin:center}
+}
+@keyframes alz-nod {40%{transform:translateY(-2.6px)}70%{transform:translateY(1px)}}
+@keyframes alz-tile {45%{transform:scale(.48);fill:currentColor}}
+@keyframes alz-lift {45%{transform:translateY(var(--dy,-3px))}}
+@keyframes alz-blink {25%,58%{transform:scaleY(1)}38%,45%{transform:scaleY(.08)}}
+@keyframes alz-antenna {25%{transform:rotate(32deg)}55%{transform:rotate(-20deg)}}
+@keyframes alz-flip {
+ 0%{opacity:0;transform:scaleX(1)}
+ 18%,82%{opacity:.82}
+ 50%{transform:skewY(-12deg) scaleX(.04) scaleY(1.22)}
+ 100%{opacity:0;transform:scaleX(-1)}
+}
+@keyframes alz-branch {from{stroke-dasharray:20;stroke-dashoffset:20}to{stroke-dasharray:20;stroke-dashoffset:0}}
+@keyframes alz-clock {to{transform:rotate(-360deg)}}
+@keyframes alz-gear {70%{transform:rotate(128deg)}to{transform:rotate(120deg)}}
+@keyframes alz-world {50%{transform:scaleX(-1)}}
+@keyframes alz-spin {to{transform:rotate(360deg)}}
+
+@keyframes alz-dividers{0%,43%,100%{opacity:1}60%,89%{opacity:0}}
+@keyframes alz-ticket{
+ 0%{opacity:0}10%{opacity:1;transform:translate(0,0)}
+ 30%{transform:translate(6px,5px)}50%{opacity:1;transform:translate(12px,0)}
+ 60%,100%{opacity:0;transform:translate(12px,0)}
+}
+@keyframes alz-done{0%,52%{opacity:0;stroke-dashoffset:20}58%{opacity:1}80%,91%{opacity:1;stroke-dashoffset:0}100%{opacity:0}}
+@keyframes alz-pin{40%{transform:scale(1.24);stroke-width:3.3}70%{transform:scale(.92)}}
+@keyframes alz-process{20%{transform:scale(.65)}48%{transform:scale(1.25);fill:currentColor}80%{fill:transparent}}
+@keyframes alz-scan{0%,16%{opacity:0;transform:translateX(-6px)}26%,67%{opacity:1}78%,100%{opacity:0;transform:translateX(6px)}}
+@keyframes alz-bars{0%{transform:scaleY(.30)}62%{transform:scaleY(1.35)}}
+@keyframes alz-trend{0%{stroke-dashoffset:-29}82%,100%{stroke-dashoffset:0}}
+@keyframes alz-point{
+ 0%{opacity:0}8%{opacity:1}30%{transform:translate(7px,-7px)}
+ 46%{transform:translate(11px,-3px)}82%{transform:translate(20px,-12px) scale(1)}
+ 90%{opacity:1;transform:translate(20px,-12px) scale(1.4)}
+ 100%{opacity:0;transform:translate(20px,-12px)}
+}
+.team-primary-nav .alz-dot{transform-origin:2px 15px}
+
+/* Manrope · Claro 01 y Oscuro Fusión */
+
+@font-face{font-family:Manrope;src:url('./fonts/Manrope-Regular.ttf') format('truetype');font-weight:400;font-display:swap}
+@font-face{font-family:Manrope;src:url('./fonts/Manrope-SemiBold.ttf') format('truetype');font-weight:600 900;font-display:swap}
+.shell.light{--reading:Manrope,"Segoe UI",sans-serif;--bg:#fff;--nav:#f4f6fd;--card:#f7f8ff;--line:#dfe4f2;--f:#182348;--muted:#526181;--accent:#374bd5;--tint:#e1e7ff;--hover:#e9edff;--warm:#5a52be;--radius:14px;--ink:white;--mine:#394bd4;--bubble:#f0f3fb;--fore:#202c4d;--action:#384bcf}
+.shell:is(.light,.dark) :is(button,input,select,textarea,h2,h3,.team-brand b){font-family:var(--reading)}
+.shell:is(.light,.dark) .team-brand b{font-size:20px}
+.shell:is(.light,.dark) .team-brand b span{color:var(--accent)}
+.shell:is(.light,.dark) .team-panel .team-global{background:var(--nav)}
+.shell:is(.light,.dark) .team-panel .team-primary-nav{padding:9px 16px;justify-content:space-between;gap:4px}
+.shell:is(.light,.dark) .team-panel .team-primary-nav button{flex:auto;justify-content:center;gap:7px;font-size:13.5px;font-weight:600;border:0;padding:10px 6px;border-radius:10px;min-height:37px}
+.shell:is(.light,.dark) .team-panel .team-primary-nav button>svg{width:18px;height:18px}
+.shell.light .team-primary-nav{background:#edf1ff}
+.shell.light .team-primary-nav button{color:#344168}
+.shell:is(.light,.dark) .team-panel .team-primary-nav button[aria-current]{background:var(--mine);color:white;--accent:white;box-shadow:0 3px 7px #283e9b33}
+.shell:is(.light,.dark) .team-panel .team-sidebar,.shell:is(.light,.dark) .team-panel .team-inspector{background:var(--nav);padding:20px 15px;gap:14px}
+.shell:is(.light,.dark) .team-panel .team-room{border-radius:0}
+.shell:is(.light,.dark) .team-panel .team-head{border-color:var(--line);padding:16px 22px}
+.shell:is(.light,.dark) .team-panel .team-head h2{font-size:18px}
+.shell:is(.light,.dark) .team-panel .team-sidebar .team-new:enabled{color:var(--accent)!important;background:var(--tint)!important;border:1px solid transparent;justify-content:center;border-radius:min(11px,var(--radius))}
+.shell:is(.light,.dark) .team-panel .team-kicker{font-weight:600;color:var(--muted)}
+.shell:is(.light,.dark) .team-panel .team-agents button,.shell:is(.light,.dark) .team-panel .team-rooms button{padding:10px;border-radius:min(12px,var(--radius));gap:10px}
+.shell:is(.light,.dark) .team-panel .team-rooms button[aria-pressed=true]{color:var(--accent);font-weight:600}
+.shell:is(.light,.dark) .team-panel .team-profile{padding:12px 0}
+.shell:is(.light,.dark) .team-panel .team-facts{row-gap:14px;font-size:13px}
+.shell:is(.light,.dark) .team-panel .team-inspector .team-activity p{padding:8px 0;font-size:13px;line-height:1.55}
+.shell:is(.light,.dark) .team-panel .team-composer{background:var(--card);border-color:var(--line);border-radius:var(--radius)}
+.shell:is(.light,.dark) .team-panel .team-composer textarea{color:var(--f)}
+.shell:is(.light,.dark) .team-panel .team-composer textarea::placeholder{color:var(--muted)}
+.shell:is(.light,.dark) .team-panel .team-composer-pills{border-color:var(--line)}
+.shell:is(.light,.dark) .team-panel .team-stream{padding:20px 5%;gap:16px}
+.shell:is(.light,.dark) .team-stream .team-msg-meta b{font-size:13px}
+.shell:is(.light,.dark) .team-stream .team-message .team-bubble{font-size:15px;line-height:1.52;color:var(--fore);background:var(--bubble);border-radius:4px var(--radius) var(--radius);padding:12px 17px}
+.shell:is(.light,.dark) .team-stream .team-message.mine .team-bubble{background:var(--mine);color:var(--ink);border-radius:var(--radius) 4px var(--radius) var(--radius)}
+.shell:is(.light,.dark) .team-stream .team-message.mine .team-avatar{background:var(--mine);color:var(--ink)}
+.shell:is(.light,.dark) .team-panel .team-notice{color:var(--muted);font-size:11.5px}
+.shell:is(.light,.dark) .team-panel .team-head-count{font-size:12px}
+.shell:is(.light,.dark) .team-panel .team-msg-meta small{color:var(--muted)}
+.shell:is(.light,.dark) .team-panel .team-status{color:var(--accent);background:var(--tint);border:none;padding:2px 6px}
+.shell:is(.light,.dark) .team-panel .team-policy small{font-size:12px}
+.shell:is(.light,.dark) .team-panel .team-policy select{background:var(--card)}
+.shell:is(.light,.dark) .team-panel .team-composer-wrap{padding-bottom:8px}
+@media(max-height:820px){.shell:is(.light,.dark) .team-panel .team-stream{gap:10px;padding-block:12px}.shell:is(.light,.dark) .team-stream .team-message .team-bubble{font-size:14px;padding-block:9px}.shell:is(.light,.dark) .team-panel .team-head{padding-block:10px}}
+@media(max-width:1150px){.shell:is(.light,.dark) .team-global-sub,.shell:is(.light,.dark) .team-policy small{display:none}.shell:is(.light,.dark) .team-panel .team-primary-nav button{font-size:12px;padding-inline:3px;gap:4px}.shell:is(.light,.dark) .team-panel .team-primary-nav{padding-inline:6px}}
+.shell:is(.light,.dark) .team-panel .team-global :is(.team-policy,.team-brand,.team-browser-button){flex-shrink:0}
+.shell:is(.light,.dark) .team-panel .team-global .team-policy select{width:95px}
+.shell:is(.light,.dark) .team-panel .team-primary-nav button[aria-current]{border-radius:11px}
+@media(prefers-reduced-motion:no-preference){.shell:is(.light,.dark) .team-panel .team-primary-nav button:enabled:hover svg{scale:1.09}}
+
+.shell:is(.light,.dark) :is(h1,h2,h3,.team-empty b,.alz-brand,.team-brand b){font-family:var(--reading)}
+.shell:is(.light,.dark) .team-panel .team-composer .team-send-pill{border-radius:10px;padding:9px 16px}
+.shell:is(.light,.dark) .team-panel .team-composer .team-send-pill:disabled{opacity:.55}
+.shell:is(.light,.dark) .team-panel .team-composer:focus-within{border-color:var(--accent)}
+.shell.light .team-panel .team-message .team-bubble{--f:var(--fore);--muted:#526181;--accent:#263aab;--line:#cbd4ed}
+.shell:is(.light,.dark) .team-panel .team-message.mine .team-bubble{--f:white;--muted:white;--accent:white}
+.shell.light .team-panel .team-stream .team-message:not(.mine) .team-bubble{background:color-mix(in srgb,var(--speaker,#3654cb) 10%,white)}
+.shell:is(.light,.dark) .team-panel .team-stream .team-message.mine .team-avatar{background:var(--mine);color:white}
+.shell:is(.light,.dark) .team-sidebar .team-new:enabled:hover{box-shadow:inset 0 0 0 1px var(--accent)}
+.shell:is(.light,.dark) .team-panel .team-primary-nav button:enabled:not([aria-current]):hover{background:var(--hover);color:var(--accent)}
+.shell:is(.light,.dark) aside .alz-nav-group button.selected{background:var(--mine)!important;color:white;border-radius:10px;box-shadow:none}
+.shell:is(.light,.dark) .alz-nav-group button.selected svg{color:white}
+.shell:is(.light,.dark) .thread .line.mine .bubble,.shell:is(.light,.dark) .local-page .lp-stream .lp-message.user{background:var(--mine);color:white}
+.shell.light :is(.thread .line:not(.mine) .bubble,.local-page .lp-stream .lp-message:not(.user)){background:var(--bubble);color:var(--fore);--f:var(--fore);--muted:#526181;--accent:#263aab}
+.shell.light :is(.thread .line:not(.mine) .by,.thread .line:not(.mine) .by b,.local-page .lp-stream .lp-message:not(.user)>small){color:#374a79}
+@media(max-width:1050px){
+ .shell:is(.light,.dark) .team-panel .team-primary-nav{flex-wrap:wrap}
+ .shell:is(.light,.dark) .team-panel .team-primary-nav button{flex:1 0 auto;min-height:32px;padding:6px 5px}
+ .shell:is(.light,.dark) .team-panel .team-stream{padding-inline:12px}
+ .shell:is(.light,.dark) .team-panel .team-head{padding-inline:12px}
+ .shell:is(.light,.dark) .team-panel .team-head-count{display:none}
+}
+
+/* Fusión */
+.shell.dark{
+ --reading:Manrope,"Segoe UI",sans-serif;--bg:#15171e;--nav:#1d202a;--card:#242835;--line:#343947;
+ --f:#f4f6ff;--muted:#b6bfd5;--accent:#a9bdff;--tint:#2a3455;--hover:#30364a;--warm:#aebeff;
+ --radius:14px;--ink:#fff;--mine:#4155d7;--bubble:#232734;--fore:#f2f5ff;--action:#4155d7;
+ color-scheme:dark;
+}
+.shell.dark .team-panel .team-global{background:#1b1e27}
+.shell.dark .team-panel .team-primary-nav{background:#20232e;padding-block:8px;gap:6px}
+.shell.dark .team-panel .team-primary-nav button{color:#d8def1;min-height:36px;border-radius:10px}
+.shell.dark .team-panel .team-primary-nav button[aria-current]{background:var(--mine);color:white;--accent:white;box-shadow:inset 0 1px 0 #ffffff31,0 2px 6px #10142a66}
+.shell.dark .team-panel .team-primary-nav button:is(:nth-child(6),:nth-child(9)){margin-left:10px;position:relative}
+.shell.dark .team-panel .team-primary-nav button:is(:nth-child(6),:nth-child(9))::before{content:"";position:absolute;left:-9px;top:21%;bottom:21%;width:1px;background:#414657}
+.shell.dark .team-panel .team-rooms button[aria-pressed=true]{color:#e5eaff;box-shadow:inset 3px 0 #829aff}
+.shell.dark .team-panel .team-agents button[aria-pressed=true]{background:#292e3c}
+.shell.dark .team-panel .team-sidebar .team-new:enabled{color:#dfe6ff!important}
+.shell.dark .team-panel .team-stream .team-message:not(.mine) .team-bubble{
+ background:color-mix(in srgb,var(--agent-accent) 7%,#20232d);border-left:3px solid var(--agent-accent);
+ border-radius:4px 14px 14px 4px;padding-left:15px
+}
+.shell.dark .team-panel .team-stream .team-message:not(.mine) .team-msg-meta b{color:var(--agent-accent)}
+.shell.dark .team-panel .team-status{background:#183c37;color:#94e6cf}
+.shell.dark .team-panel .team-stream .team-message.mine .team-bubble{box-shadow:inset 0 1px 0 #ffffff21}
+.shell.dark .team-panel .team-composer{background:#222632;border-color:#40485f}
+.shell.dark .team-panel .team-composer:focus-within{border-color:var(--accent)}
+.shell.dark .team-panel .team-composer .team-recipients button{color:#becbff}
+.shell.dark :focus-visible{outline:2px solid #b9c9ff;outline-offset:2px}
+.shell.dark .team-panel .team-stream .team-msg-meta small{color:#b9c3d9}
+.shell.dark .team-panel .team-inspector .team-profile{padding:9px 0}
+.shell.dark .team-panel .team-kicker{color:#c6cfe7}
+.shell.dark .team-panel .team-inspector .team-kicker{color:var(--f)}
+@media(max-width:1150px){.shell.dark .team-panel .team-primary-nav{gap:1px}.shell.dark .team-panel .team-primary-nav button:is(:nth-child(6),:nth-child(9)){margin-left:5px}}
+/* Levantar los tonos oscuros del perfil sin modificar su color guardado. */
+.shell.dark .team-message:not(.mine){
+ --agent-accent:color-mix(in srgb,var(--speaker,#709aff) 44%,white);
+}
+.shell.dark .team-panel .team-message:not(.mine) .team-bubble{
+ --f:var(--fore);--muted:#b6bfd5;--accent:#b4c6ff;--line:#48536b
+}
+.shell.dark .team-panel .team-stream .team-message:not(.mine) .team-avatar,
+.shell.dark .team-panel :is(.team-agents,.team-profile,.team-member-stack) .team-avatar{
+ background:color-mix(in srgb,var(--agent-color,#709aff) 44%,white);color:#101522
+}
+.shell.dark .team-panel .team-primary-nav button:enabled:not([aria-current]):hover{background:var(--hover);color:white}
+.shell.dark :is(.thread .line:not(.mine) .bubble,.local-page .lp-stream .lp-message:not(.user)){
+ background:var(--bubble);color:var(--fore);--f:var(--fore);--muted:#b6bfd5;--accent:#b4c6ff
+}
+.shell.dark :is(.thread .line:not(.mine) .by,.thread .line:not(.mine) .by b,.local-page .lp-stream .lp-message:not(.user)>small){color:#c7d4ff}
+@media(max-width:1050px){
+ .shell.dark .team-panel .team-primary-nav button:is(:nth-child(6),:nth-child(9)){margin-left:0}
+ .shell.dark .team-panel .team-primary-nav button:is(:nth-child(6),:nth-child(9))::before{display:none}
+}
+
+/* Meaningful status colors: do not make pending or failed turns look successful. */
+.shell.light .team-panel .team-status.ok{color:#145743;background:#e1f4ec}
+.shell.light .team-panel .team-status.warn{color:#75470c;background:#fff1d2}
+.shell.light .team-panel .team-status.bad{color:#992c3b;background:#ffe4e8}
+.shell.dark .team-panel .team-status{color:var(--accent);background:var(--tint)}
+.shell.dark .team-panel .team-status.ok{color:#94e6cf;background:#183c37}
+.shell.dark .team-panel .team-status.warn{color:#f6cc85;background:#3e2e1d}
+.shell.dark .team-panel .team-status.bad{color:#ffa5a1;background:#44262c}
+
+/* There is room for the full local concurrency counter in the compact header. */
+@media(max-width:1150px){
+ .shell:is(.light,.dark) .team-panel .team-policy small{
+  display:inline-block;flex:none;font-size:11px;white-space:nowrap;overflow:visible;text-overflow:clip
+ }
+}

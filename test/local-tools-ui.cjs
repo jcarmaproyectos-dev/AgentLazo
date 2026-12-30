@@ -1,0 +1,45 @@
+'use strict';
+const {chromium}=require('playwright'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const dist=path.resolve(__dirname,'../dist');
+const server=http.createServer((req,res)=>{const u=new URL(req.url,'http://127.0.0.1');const f=path.resolve(dist,u.pathname==='/'?'index.html':u.pathname.slice(1));if(!f.startsWith(dist+path.sep)||!fs.existsSync(f)){res.writeHead(404).end();return}res.writeHead(200,{'Content-Type':{'.html':'text/html','.js':'application/javascript','.css':'text/css','.png':'image/png'}[path.extname(f)]||'application/octet-stream'});fs.createReadStream(f).pipe(res)});
+(async()=>{let b;try{
+ await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok)});
+ b=await chromium.launch({executablePath:process.env.AB_CHROME||'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',headless:true});
+ const page=await b.newPage({viewport:{width:1180,height:800}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(()=>{
+  const model={name:'fixture-tools:8b',size:5000000000,digest:'a'.repeat(64)},ws={id:'00000000-0000-4000-8000-000000000001',name:'Proyecto ficticio'};
+  let tick=0,last,history=new Map();window.__calls=[];
+  window.bridge={onPage:()=>()=>{},call:async(op,x={})=>{window.__calls.push({op,x});switch(op){
+    case 'state':return{revision:0,tasks:[],projects:[],rank:[],requests:[],history:[],providers:[],config:{theme:'dark',mode:'Manual',thresholds:[60,30,15,5],preferred:'codex',profile:'Equilibrado'},dir:'fixture'};
+    case 'localStatus':return{connected:true,ram:{free:16*2**30,total:32*2**30},loaded:[]};
+    case 'localList':return[model];case 'localInspect':return{...model,capabilities:['completion','tools']};
+    case 'skillsList':return[];case 'skillsWorkspaces':return[ws];
+    case 'localHistory':return[...history.values()].map(c=>({id:c.id,title:'fixture',model:c.model,updatedAt:Date.now()}));
+    case 'localStart':tick=0;last=x;return 'job-fixture';
+    case 'localPoll':return{status:tick++>3?'complete':'running',id:'job-fixture',content:'Respuesta simulada',thinking:'',metrics:{tokensPerSecond:9},elapsedMs:100,...(last.workspaceId?{toolEvents:[{tool:'read_file',ok:true,call:1,bytes:84}],toolRounds:1,rounds:2}:{})};
+    case 'localSave':history.set(x.chat.id,x.chat);return x.chat;
+    case 'localRead':return history.get(x.id);
+    default:return false;
+  }}};
+ });
+ await page.goto('http://127.0.0.1:'+server.address().port);await page.getByRole('button',{name:'Panel',exact:true}).click();
+ await page.getByRole('button',{name:'IA local',exact:true}).click();
+ await page.getByText(/Verificado ·/).waitFor();
+ await page.getByText('Herramientas de lectura · desactivadas',{exact:true}).click();
+ assert.equal(await page.getByLabel('Espacio de herramientas').inputValue(),'');
+ await page.getByLabel('Mensaje local').fill('Solo texto');
+ await page.getByRole('button',{name:'Enviar',exact:true}).click();
+ await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Guardar para Neon')).disabled);
+ assert.ok(!(await page.evaluate(()=>window.__calls.find(c=>c.op==='localStart').x)).workspaceId);
+ await page.getByLabel('Espacio de herramientas').selectOption('00000000-0000-4000-8000-000000000001');
+ await page.getByLabel('Mensaje local').fill('Inspecciona fixture');
+ await page.getByRole('button',{name:'Enviar',exact:true}).click();
+ await page.getByText('Actividad de herramientas (1)',{exact:true}).waitFor();
+ await page.getByText('read_file',{exact:true}).waitFor();
+ await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Guardar para Neon')).disabled);
+ const wire=await page.evaluate(()=>window.__calls.filter(c=>c.op==='localStart').at(-1).x);
+ assert.equal(wire.workspaceId,'00000000-0000-4000-8000-000000000001');assert.ok(!wire.tools&&!wire.root);assert.deepEqual(errors,[]);
+ await page.getByRole('button',{name:'Nueva',exact:true}).click();
+ assert.equal(await page.getByLabel('Espacio de herramientas').inputValue(),'');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false);
+ console.log('PASS 0.7 UI fixture: no implicit tool scope, explicit managed workspace ID, bounded receipts, fresh chat resets, no real model.');
+}finally{if(b)await b.close();server.close()}})().catch(e=>{console.error(e);process.exitCode=1});

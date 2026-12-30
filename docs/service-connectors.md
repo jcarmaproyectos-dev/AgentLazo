@@ -1,0 +1,22 @@
+# Conexiones de servicios de AgentLazo
+
+## Firebase · fase 1
+
+Objetivo: reutilizar una instalación de Firebase CLI controlada por la persona usuaria. Desde Skills → Explorar skills → Firebase → Conectar cuenta:
+
+1. Comprobar instalación: detecta exclusivamente metadatos de `firebase-tools` npm 15.x y el ejecutable Node en Windows. No lee credenciales ni lanza un proceso. Si falta, abre la [guía oficial](https://firebase.google.com/docs/cli). No hay instalación global automática.
+2. En la terminal propia, `firebase login` abre la autorización de Google. AgentLazo puede copiar el comando fijo al portapapeles, no inicia autorización sin la persona ni pide contraseñas, tokens, claves, códigos OAuth o capturas de credenciales. Si ya hay sesión, no es necesario repetir el login.
+3. Consultar sesión CLI: aviso nativo, después `firebase login:list --non-interactive` sin `--json` (el resultado JSON de esa CLI puede contener credenciales). Se reconoce únicamente la cuenta CLI activa y se devuelve una etiqueta parcialmente oculta. La sesión se conserva en memoria durante dos minutos para una comprobación explícita, no se guarda en el perfil. El acceso remoto aún no está verificado.
+4. Verificar acceso de solo lectura: aviso nativo separado, revalidación de CLI y cuenta y consulta `firebase projects:list --json --non-interactive --account <cuenta CLI verificada>`. Se valida la respuesta y se devuelve únicamente el número de proyectos; no se muestran IDs, nombres ni otros metadatos. La CLI podría renovar sus propias credenciales y contactar sus servicios auxiliares según sus preferencias. No crea ni selecciona proyectos, no toca documentos, reglas, funciones, Hosting ni facturación.
+
+La aplicación usa el script npm de Firebase instalado localmente, Node mediante ruta absoluta, sin shell y con argumentos fijos. Se ejecuta en una carpeta temporal propia con configuración Firebase vacía explícita para no ascender a proyectos existentes. Se suprimen variables de token y ADC heredadas; se fija una ruta ADC inexistente para que una autorización fallida no pueda usar otra credencial por defecto. No se lee el almacén de credenciales directamente, no se conserva la salida cruda ni se transmite a un modelo. Hay timeout, límite de salida, bloqueo de operaciones simultáneas, verificación de cambios de cuenta/instalación y caducidad; los errores son genéricos, no vuelcan texto potencialmente sensible. La CLI conserva sus preferencias de telemetría y su sesión propia. Los logs de CLI se crean en la carpeta temporal propia y se intenta retirarlos sin leer su contenido.
+
+Esta fase solo verifica acceso de cuenta. Para utilizar Firebase desde un agente será necesario elegir un proyecto concreto, definir herramientas de lectura con argumentos acotados, autorizar cada operación y reservar las escrituras/despliegues para una confirmación específica. No se instala MCP globalmente, no se configura OAuth propio ni se comparte la sesión con modelos. No se promete acceso a todos los proyectos por iniciar sesión.
+
+## Siguientes conectores (propuesta, no habilitados)
+
+- Vercel: detectar CLI npm, abrir [login oficial](https://vercel.com/docs/cli/login), comprobar cuenta con [`vercel whoami`](https://vercel.com/docs/cli/whoami) tras consentimiento, y más adelante seleccionar equipo/proyecto sin vincular ni desplegar automáticamente. En este equipo no se detectó CLI instalada; su instalación es opcional.
+- Figma: evaluar [MCP remoto oficial](https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/) y autenticación OAuth por usuario, sin URL de servidor libre ni herramientas de escritura por defecto. Figma exige cliente compatible y puede requerir acceso a su lista de espera para clientes nuevos. Alternativa: [REST OAuth](https://developers.figma.com/docs/rest-api/authentication/) con ámbitos de lectura específicos y ficheros seleccionados. No reutilizar tokens de otros clientes.
+- Google Workspace: CLI comunitaria gws, OAuth y ámbitos separados por servicio, sin reutilizar proyectos existentes ni crear un nuevo proyecto de Cloud sin consentimiento. Consultar solo datos necesarios.
+
+Pruebas: detección real en Windows de Firebase CLI 15.36.0 sin acceder a cuenta, comprobación real `login:list` usando un perfil temporal vacío (sin sesión, sin consulta remota), pruebas unitarias del adaptador con datos sintéticos, y pruebas del panel con IPC simulado. No se ha comprobado aún el acceso con la cuenta del usuario, ni ejecutado herramientas Firebase, Vercel o Figma.

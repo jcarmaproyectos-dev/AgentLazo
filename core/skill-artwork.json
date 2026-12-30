@@ -1,0 +1,74 @@
+{
+  "superpowers": {
+    "source": "https://github.com/obra/superpowers/blob/main/assets/app-icon.png",
+    "blob": "25518da4625e850d97b15a9e0a27e7115969dc0d",
+    "file": "superpowers.png",
+    "sha256": "b7477eb39b5109617fe37e51dd65d8bdd8dff6c40fda49adfbc21eec445777ee"
+  },
+  "vite": {
+    "source": "https://github.com/vitejs/vite/blob/main/docs/public/logo-without-border.svg",
+    "blob": "0f2bdacd02cff2fc54ffe597a6d82cbad3287f44",
+    "file": "vite.svg",
+    "sha256": "64d973a3a997902bd7c89923e29fb165460cbf4e396cc45bdf454c9ded362ef3"
+  },
+  "vitest": {
+    "source": "https://github.com/vitest-dev/vitest/blob/main/docs/public/logo.svg",
+    "blob": "175c6f693f98b0d2fee4be55ff97f4dbc9f8ce42",
+    "file": "vitest.svg",
+    "sha256": "b2f9ebd9aa52a5c35a91ea14198272602d4cec122030267b560335bcc8d11623"
+  },
+  "play": {
+    "source": "https://github.com/openai/skills/blob/main/skills/.curated/playwright/assets/playwright.png",
+    "blob": "c651868b94ffbed29cf5e6a07a5f6ced79edbd51",
+    "file": "play.png",
+    "sha256": "521669f088c838196c6c852ccc9abdd7234d8f37fc9a8a7a9af7db2d50193381"
+  },
+  "threedotjs": {
+    "source": "https://github.com/mrdoob/three.js/blob/a567b810cfcb7f6a03e4faea99f03c53081da477/files/icon.svg",
+    "blob": "b6a8dc82cd644c5a677f3f9396cf33970b54657a",
+    "file": "threedotjs.svg",
+    "sha256": "fe160e715ebdbed862f4a3f3633320cd5081b8de4e95818d429b3d295a71a9e8"
+  },
+  "firebase": {
+    "source": "https://firebase.google.com/static/images/brand-guidelines/logo-logomark.png",
+    "guidelines": "https://firebase.google.com/brand-guidelines",
+    "file": "firebase.png",
+    "sha256": "521ebf708a4682767dde2c09f00fb2963a6e1ef9d4f333928623f6fcb9f6d694"
+  },
+  "react": {
+    "file": "react.svg",
+    "source": "https://github.com/reactjs/react.dev/blob/main/public/images/brand/logo_light.svg",
+    "blob": "bbe5a899441b66aa885ecddd36a4547683b4609e",
+    "sha256": "ebdfad4916a4c4b5ec0bdf80fe9c8476a7cb8b7e925e502f78260098cd65a543"
+  },
+  "supabase": {
+    "file": "supabase.svg",
+    "source": "https://github.com/supabase/supabase/blob/master/packages/common/assets/images/supabase-logo-icon.svg",
+    "blob": "ad802ac16ae9ef8d08a34767b41bb3b4eccdd952",
+    "sha256": "eb9ffcd100ad26228a578100ba7cbfc5b383e4995338d122abdc6a3b4d210ed3"
+  },
+  "flutter": {
+    "file": "flutter.png",
+    "source": "https://flutter.dev/assets/icon_flutter.4262c71228b7aa391e995fe5f1d57795.png",
+    "guidelines": "https://flutter.dev/brand",
+    "sha256": "5ada8f0110774bc64374a3dfb8c9f92fa2db4c2632be30ed3179d6941a93e0f9"
+  },
+  "huggingface": {
+    "file": "huggingface.png",
+    "source": "https://huggingface.co/datasets/huggingface/brand-assets/resolve/main/hf-logo.png",
+    "guidelines": "https://huggingface.co/brand",
+    "sha256": "9cf16f4f32604eaf76dabbdf47701eea5a768ebcc7296acc1d1758181f71db73"
+  },
+  "figma": {
+    "file": "figma.svg",
+    "source": "https://static.figma.com/uploads/4fbf4d754dbbc027ba1530205f8747cd97d532e5",
+    "guidelines": "https://www.figma.com/using-the-figma-brand/",
+    "sha256": "9798b710e015c7f3fa6101779e323568d6a5a022651d427021262ce850467b07"
+  },
+  "gsap": {
+    "file": "gsap.svg",
+    "source": "https://gsap.com/gsap-brand-assets.zip",
+    "guidelines": "https://gsap.com/brand/",
+    "sha256": "42e86b5e69112c90c00aae290024d78d3a0461ac89ca8eeadbcd05b6182eccf5"
+  }
+}

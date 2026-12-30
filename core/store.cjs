@@ -11,7 +11,7 @@ const defaults = {
   mode: "Manual",
   thresholds: [60, 30, 15, 5],
   preferred: "codex",
-  theme: "dark",
+  theme: "light",
 };
 const clean = (x) =>
   String(x ?? "")
@@ -28,6 +28,7 @@ function store(dir) {
     db.exec(`BEGIN;
  CREATE TABLE records(kind TEXT,id TEXT,data TEXT,PRIMARY KEY(kind,id));
  CREATE TABLE history(seq INTEGER PRIMARY KEY,at INTEGER,project TEXT,kind TEXT,data TEXT);
+ INSERT INTO records(kind,id,data) VALUES('ui','first-run','{"version":1,"status":"pending"}');
  PRAGMA user_version=1; COMMIT;`);
   const get = (k, id) =>
     JSON.parse(
@@ -254,18 +255,19 @@ const git = (cwd, ...args) =>
     ],
     cwd,
   );
-async function inspect(dir) {
-  const head = await git(dir, "rev-parse", "HEAD");
+async function inspect(dir,guard=undefined) {
+  const run=(...args)=>guard===undefined?git(dir,...args):guardedGit(guard,"checkpoint",dir,...args);
+  const head = await run("rev-parse","HEAD");
   return {
     head,
-    branch: await git(dir, "branch", "--show-current"),
-    changes: await git(dir, "status", "--short"),
-    conflicts: await git(dir, "diff", "--name-only", "--diff-filter=U"),
+    branch: await run("branch", "--show-current"),
+    changes: await run("status", "--short"),
+    conflicts: await run("diff", "--name-only", "--diff-filter=U"),
   };
 }
 async function link(s, dir) {
-  const root = fs.realpathSync(await git(dir, "rev-parse", "--show-toplevel"));
-  if (root !== fs.realpathSync(dir))
+  const root = fs.realpathSync.native(await git(dir, "rev-parse", "--show-toplevel"));
+  if (root !== fs.realpathSync.native(dir))
     throw Error("Selecciona la raíz del repositorio");
   const old = s.all("project").find((p) => p.root === root);
   if (old) return old;
@@ -307,7 +309,46 @@ function context(s, id) {
   );
   return clean([...new Set(lines.filter(Boolean))].join("\n")).slice(0, 6000);
 }
-async function worktree(s, t) {
+function requireGuard(guard,phase){
+  if(guard===undefined)return;
+  if(typeof guard!=="function"||guard(phase)!==true)throw Error("Permiso de worktree no válido");
+}
+async function guardedGit(guard,phase,cwd,...args){
+  requireGuard(guard,phase);
+  const result=await git(cwd,...args);
+  requireGuard(guard,phase);
+  return result;
+}
+const guardedPathEqual=(a,b)=>{
+  if(typeof a!=="string"||typeof b!=="string"||!path.isAbsolute(a)||!path.isAbsolute(b)||a.startsWith("\\\\")||/[\\/](\.|\.\.)(?:[\\/]|$)/.test(a))return false;
+  const x=path.normalize(a),y=path.normalize(b);
+  return process.platform==="win32"?x.toLowerCase()===y.toLowerCase():x===y;
+};
+const guardedUuid=x=>typeof x==="string"&&x.length===36&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(x);
+const gitHash=x=>typeof x==="string"&&(x.length===40||x.length===64)&&/^[a-f0-9]+$/i.test(x);
+async function worktree(s, t, guard=undefined) {
+  const grouped=guard!==undefined||Object.hasOwn(t,"groupOrigin")||Object.hasOwn(t,"groupSkillRef")||Object.hasOwn(t,"groupCliConfig");
+  if(grouped){
+    if(typeof guard!=="function"||!guardedUuid(t.id)||!guardedUuid(t.project)||t.dep)throw Error("Permiso de worktree no válido");
+    requireGuard(guard,"worktree");
+    const p=s.get("project",t.project),expected=path.join(s.dir,"worktrees",t.id),branch="bridge/"+t.id;
+    if(!t.dir){
+      const base=await guardedGit(guard,"worktree",p.root,"rev-parse","HEAD");
+      if(!gitHash(base))throw Error("HEAD no verificado");
+      requireGuard(guard,"worktree");
+      await git(p.root,"worktree","add","-b",branch,expected,base);
+      // Persist actual creation evidence before the new directory pin.
+      Object.assign(t,{dir:expected,base,branch});s.save(t);
+    }else if(!guardedPathEqual(t.dir,expected)||t.branch!==branch)throw Error("Worktree de equipo no válido");
+    requireGuard(guard,"worktreeReady");
+    const reported=await guardedGit(guard,"worktreeRead",expected,"rev-parse","--show-toplevel");
+    // Never realpath an arbitrary path reported by Git; the expected physical
+    // path is already pinned by the trusted main guard.
+    if(!guardedPathEqual(reported,expected))throw Error("Raíz Git no coincide con worktree autorizado");
+    const currentBranch=await guardedGit(guard,"worktreeRead",expected,"branch","--show-current");
+    if(currentBranch!==branch)throw Error("Rama del worktree no coincide");
+    return t.dir;
+  }
   const p = s.get("project", t.project);
   if (!t.dir) {
     const dir = path.join(s.dir, "worktrees", t.id),
@@ -319,21 +360,32 @@ async function worktree(s, t) {
     s.save(t);
   }
   if (
-    fs.realpathSync(t.dir) !==
-      fs.realpathSync(await git(t.dir, "rev-parse", "--show-toplevel")) ||
+    fs.realpathSync.native(t.dir) !==
+      fs.realpathSync.native(await git(t.dir, "rev-parse", "--show-toplevel")) ||
     (await git(t.dir, "branch", "--show-current")) !== t.branch
   )
     throw Error("Verifica el worktree y la rama");
   return t.dir;
 }
-async function checkpoint(s, t, note = "", target = "") {
+
+async function checkpoint(s, t, note = "", target = "",guard=undefined) {
+  const grouped=guard!==undefined||Object.hasOwn(t,"groupOrigin")||Object.hasOwn(t,"groupSkillRef")||Object.hasOwn(t,"groupCliConfig");
+  let reportRoot,reportPin,assertReport=()=>{};
+  if(grouped){
+    if(target||!t.dir||!guardedUuid(t.id)||!guardedUuid(t.project)||typeof guard!=="function")throw Error("Checkpoint de equipo requiere permiso explícito");
+    requireGuard(guard,"checkpoint");
+    const {pinWorkspaceRoot,assertWorkspaceRoot}=require("./local-tools.cjs");
+    reportRoot=path.join(memory(s,t.project),"checkpoints");reportPin=pinWorkspaceRoot(reportRoot);
+    assertReport=()=>{requireGuard(guard,"checkpoint");if(assertWorkspaceRoot(reportRoot,reportPin)!==true)throw Error("Directorio de checkpoint no verificado");};
+    assertReport();
+  }
+  const runGit=(...args)=>grouped?guardedGit(guard,"checkpoint",t.dir,...args):git(t.dir,...args);
   if (t.dir) {
-    await worktree(s, t);
-    const info = await inspect(t.dir);
+    await worktree(s, t,guard);
+    const info = await inspect(t.dir,guard);
     if (info.conflicts) throw Error("Resuelve conflictos antes del checkpoint");
     // stash create leaves both the index and working directory intact.
-    const oid = await git(
-      t.dir,
+    const oid = await runGit(
       "-c",
       "user.name=AgentBridge",
       "-c",
@@ -343,8 +395,8 @@ async function checkpoint(s, t, note = "", target = "") {
       "AgentBridge",
     );
     t.ref = oid || info.head;
-    await git(
-      t.dir,
+    if(grouped&&!gitHash(t.ref))throw Error("Referencia Git no verificada");
+    await runGit(
       "update-ref",
       "refs/agentbridge/" + t.id + "/" + Date.now(),
       t.ref,
@@ -358,18 +410,24 @@ async function checkpoint(s, t, note = "", target = "") {
     from: t.agent,
     to: target || t.agent,
     goal: t.goal,
-    status: t.status,
-    completed: t.result,
+    // The runner owns the final verdict. A grouped checkpoint is only
+    // evidence, since its caller must still revalidate after the await.
+    status: grouped?"Provisional":t.status,
+    ...(grouped?{}:{completed:t.result}),
     pending: t.note || "Revisar el estado y completar el objetivo",
     files: t.changes,
     ref: t.ref,
     branch: t.branch,
-    decisions: context(s, t.project),
+    decisions: grouped?"":context(s,t.project),
     error: t.error,
     tests: t.criteria,
     reason: target ? "Traspaso solicitado o límite de cuota" : "Checkpoint",
   };
-  fs.writeFileSync(
+  if(grouped){
+    assertReport();
+    fs.writeFileSync(path.join(reportRoot,t.id+"-"+stamp+".json"),JSON.stringify(report,null,2),{encoding:"utf8",flag:"wx",mode:0o600});
+    assertReport();
+  } else fs.writeFileSync(
     path.join(
       memory(s, t.project),
       target ? "handoffs" : "checkpoints",
@@ -378,6 +436,10 @@ async function checkpoint(s, t, note = "", target = "") {
     JSON.stringify(report, null, 2),
   );
   t.checkpoint = stamp;
+  // Never publish task status/history before the caller's final synchronous
+  // permit check. Keep the Git ref and report evidence on the in-memory task
+  // for the runner's terminal save, including on an interrupted verdict.
+  if(grouped)return t;
   if (target) {
     if (t.hops >= 3 || target === t.agent || !Object.hasOwn(providers, target))
       throw Error("Traspaso inválido o máximo alcanzado");

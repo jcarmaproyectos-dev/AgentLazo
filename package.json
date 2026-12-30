@@ -1,14 +1,21 @@
 {
-  "name": "agentbridge",
-  "version": "0.5.1",
-  "description": "Orquestador local de Codex y Antigravity",
+  "name": "agentlazo-preview",
+  "version": "0.21.0-beta.1",
+  "description": "Espacio local abierto para agentes de IA y skills compartidas",
   "main": "main.cjs",
   "scripts": {
-    "test": "vitest run",
+    "test": "npm run test:unit && npm run test:node",
     "build": "tsc && vite build",
-    "start": "npm run build && electron .",
-    "e2e": "node test/e2e.cjs",
-    "pack": "npm run build && electron-builder"
+    "start": "node scripts/setup.cjs launch",
+    "pack": "npm run build && npm run pack:beta",
+    "test:skills": "node --test test/skills-store.node.cjs test/skills-github.node.cjs test/skills-integration.node.cjs test/local-chat.node.cjs",
+    "setup:doctor": "node scripts/setup.cjs doctor",
+    "setup:install": "node scripts/setup.cjs install",
+    "setup:launch": "node scripts/setup.cjs launch",
+    "pack:beta": "node scripts/package-beta.cjs",
+    "test:node": "node --test test/claude-connector.node.cjs test/first-run.node.cjs test/beta-packaging.node.cjs test/firebase-platform.node.cjs test/firebase-connector.node.cjs test/skills-directory.node.cjs test/cli-profile-settings.node.cjs test/group-cli-actions.node.cjs test/group-cli-handoff.node.cjs test/group-local-adapter.node.cjs test/group-local-settings.node.cjs test/group-runner-permit.node.cjs test/group-task-guard.node.cjs test/group-tool-receipts.node.cjs test/groups-coordinator.node.cjs test/groups-store.node.cjs test/hybrid-main-scope.node.cjs test/installer.node.cjs test/local-chat.node.cjs test/local-integration.node.cjs test/local-ollama.node.cjs test/local-parameters.node.cjs test/local-tools.node.cjs test/obscura-contained-driver.node.cjs test/obscura-job-spawn.node.cjs test/obscura-mcp.node.cjs test/obscura-runtime.node.cjs test/obscura-session.node.cjs test/onboarding.node.cjs test/orphan-cli-config.node.cjs test/skills-github.node.cjs test/skills-integration.node.cjs test/skills-store.node.cjs test/store-root.node.cjs test/team-admission.node.cjs test/workspace-tool-integration.node.cjs",
+    "test:unit": "vitest run",
+    "test:ui": "npm run build && node test/browser-panel-ui.cjs && node test/local-markdown-ui.cjs && node test/local-panel-ui.cjs && node test/local-tools-ui.cjs && node test/skills-panel-ui.cjs && node test/team-panel-ui.cjs && node test/onboarding-ui.cjs && node test/studio-navigation-ui.cjs && node test/studio-messages-ui.cjs && node test/launch-splash-ui.cjs && node test/first-run-ui.cjs && node test/claude-connection-ui.cjs"
   },
   "keywords": [],
   "author": "AgentBridge",
@@ -39,7 +46,8 @@
   "engines": {
     "node": ">=24"
   },
-  "bin": {
-    "agentbridge-mcp": "agentbridge-mcp.cjs"
+  "private": true,
+  "dependencies": {
+    "js-yaml": "4.3.3"
   }
 }

@@ -1,0 +1,22 @@
+name: Feature or workflow request
+description: Suggest a workflow that makes cooperating agents more useful.
+title: "[Idea]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to achieve?
+      description: Which agents, models or skills are involved?
+    validations:
+      required: true
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Current limitation and proposed outcome
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives (optional)

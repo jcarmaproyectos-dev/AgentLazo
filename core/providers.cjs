@@ -3,6 +3,7 @@ const { spawn, execFile, execFileSync } = require("node:child_process"),
   { homedir } = require("node:os"),
   fs = require("node:fs"),
   path = require("node:path");
+const {isCliConfig,parseCodexModelCatalog,parseAgyModelCatalog}=require('./cli-profile-settings.cjs');
 const env = Object.fromEntries(
   Object.entries(process.env).filter(([k]) =>
     /^(HOME|USER|USERPROFILE|APPDATA|LOCALAPPDATA|SYSTEMROOT|TEMP|TMPDIR|TMP|LANG|PATH|XDG_CONFIG_HOME|CODEX_HOME|SHELL|LOGNAME)$/i.test(
@@ -421,23 +422,25 @@ async function codex() {
     if (account?.type !== "chatgpt")
       throw Error("Requiere sesión ChatGPT · codex login");
     const rows = codexLimits(await c.call("account/rateLimits/read"));
-    let models = [],
+    let catalogRows = [],
       cursor,
-      pages = 0;
-    do {
+      complete=false;
+    const seenCursors=new Set();
+    for(let pageNo=0;pageNo<5;pageNo++){
       const page = await c
         .call("model/list", { cursor, limit: 100 })
         .catch(() => ({}));
-      models.push(
-        ...(page.data || [])
-          .filter((m) => !m.hidden)
-          .map((m) => m.model || m.id),
-      );
-      cursor = page.nextCursor;
-    } while (cursor && models.length < 500 && ++pages < 5);
+      if(!Array.isArray(page?.data)||page.data.length>100||catalogRows.length+page.data.length>500)break;
+      catalogRows.push(...page.data);cursor=page.nextCursor;
+      if(cursor===undefined||cursor===null||cursor===''){complete=true;break;}
+      if(typeof cursor!=='string'||cursor.length>4096||seenCursors.has(cursor))break;
+      seenCursors.add(cursor);
+    }
+    const catalog=parseCodexModelCatalog(catalogRows);
     return {
       rows,
-      models,
+      models:catalog.models,
+      modelEfforts:complete?catalog.modelEfforts:[],
       account:
         [account.email, account.planType].filter(Boolean).join(" · ") ||
         "ChatGPT",
@@ -455,11 +458,7 @@ async function agy() {
     ),
   );
   const list = await cli("agy", ["models"]).catch(() => "");
-  const models = list
-    .split("\n")
-    .map((l) => l.trim().match(/^([a-z0-9]+-[a-z0-9.-]+)(?:\s|$)/)?.[1])
-    .filter(Boolean);
-  return { rows, models, account: "Google · identidad no expuesta" };
+  return { rows, ...parseAgyModelCatalog(list), account: "Google · identidad no expuesta" };
 }
 const providers = {
   codex: {
@@ -484,6 +483,7 @@ const providers = {
 async function probe(id) {
   let version;
   const at = Date.now();
+  if(!Object.hasOwn(providers,id))return {at,error:'Proveedor no compatible'};
   try {
     version = (await cli(id, ["--version"])).slice(0, 80);
     if (id === "agy") {
@@ -525,6 +525,12 @@ async function probe(id) {
   }
 }
 function command(t, prompt, bridge = null) {
+  if(t?.agent!=='codex'&&t?.agent!=='agy')throw Error('Proveedor no compatible');
+  let explicit;
+  if(Object.hasOwn(t,'groupCliConfig')){
+    if(!t.groupOrigin||t.groupOrigin.engine!==t.agent||t.groupOrigin.model!==t.model||bridge!==null||!!t.session||!isCliConfig(t.groupCliConfig,t.agent,t.model))throw Error('Configuración de equipo CLI no válida');
+    explicit=t.groupCliConfig;
+  }
   if (t.session && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{1,150}$/.test(t.session))
     throw Error("Sesión inválida");
   const model = t.model ? ["--model", t.model] : [];
@@ -560,6 +566,7 @@ function command(t, prompt, bridge = null) {
         "workspace-write",
         "--json",
         ...model,
+        ...(explicit?["-c",'model_reasoning_effort='+JSON.stringify(explicit.effort)]:[]),
         ...(t.session ? ["resume", t.session] : []),
         "-",
       ],

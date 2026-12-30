@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="298" height="64" viewBox="0 0 298 64"><title>AgentLazo</title><g fill="none" stroke="#52ab98" opacity=".58"><path d="M12 32H45C68 32 68 10 91 10H206C229 10 229 32 252 32H286" stroke-dasharray="3 4"/><path d="M42 32H61C84 32 84 54 107 54H191C214 54 214 32 237 32H256"/></g><g fill="#e99670"><circle cx="42" cy="32" r="4"/><circle cx="213" cy="11" r="3"/></g><g fill="#32b99a"><circle cx="256" cy="32" r="4"/><circle cx="85" cy="46" r="3"/></g><g transform="translate(117)"><rect x="1" y="1" width="62" height="62" rx="18" fill="#103b39"/>
+<g fill="none" stroke-width="6" stroke-linecap="round">
+<path stroke="#ffaf87" d="M26 27l-8 8a9.9 9.9 0 0 0 14 14l8-8a9.9 9.9 0 0 0 0-14"/>
+<path stroke="#103b39" stroke-width="11" d="M24 37a9.9 9.9 0 0 1 0-14l8-8"/>
+<path stroke="#68f1ce" d="M24 37a9.9 9.9 0 0 1 0-14l8-8a9.9 9.9 0 0 1 14 14l-8 8"/>
+<path stroke="#103b39" stroke-width="11" d="M40 41a9.9 9.9 0 0 0 0-14"/>
+<path stroke="#ffaf87" d="M35 46l5-5a9.9 9.9 0 0 0 0-14"/>
+</g></g></svg>

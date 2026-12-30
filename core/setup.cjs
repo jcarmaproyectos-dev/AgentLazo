@@ -10,6 +10,16 @@ const links = {
   codex: "https://developers.openai.com/codex/cli/",
   agy: "https://antigravity.google/docs/install?tab=cli",
   git: "https://git-scm.com/downloads",
+  ollama: "https://ollama.com/download",
+  claude: "https://code.claude.com/docs/en/setup",
+  firebase: "https://firebase.google.com/docs/cli",
+  "google-workspace": "https://github.com/googleworkspace/cli#authentication",
+  supabase: "https://supabase.com/docs/reference/cli/introduction",
+  cloudflare: "https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/",
+  huggingface: "https://huggingface.co/docs/hub/security-tokens",
+  figma: "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/",
+  stripe: "https://docs.stripe.com/keys",
+  vercel: "https://vercel.com/docs/cli/login",
 };
 async function initialize(s, parent) {
   const root = await fs.promises.mkdtemp(path.join(parent, "Equipo-"));

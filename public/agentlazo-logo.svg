@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -4 68 68" width="64" height="64">
+ <title>AgentLazo</title>
+ <defs>
+  <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#54dffe"/><stop offset="1" stop-color="#407bff"/></linearGradient>
+  <linearGradient id="leaf"><stop stop-color="#56ffcc"/><stop offset="1" stop-color="#00b4b5"/></linearGradient>
+  <linearGradient id="iris"><stop stop-color="#956dff"/><stop offset="1" stop-color="#daa5ff"/></linearGradient>
+ </defs>
+ <g fill="none" stroke-width="7.5" stroke-linecap="round">
+  <path stroke="url(#sky)" d="M27 41 41 17 A10.4 10.4 0 1 0 23 17 L32 32"/>
+  <path stroke="url(#iris)" d="M32 32 41 48 A10.4 10.4 0 1 0 50 32 H32"/>
+  <path stroke="url(#leaf)" d="M28 39 23 48 A10.4 10.4 0 1 1 14 32 H38"/>
+  <path stroke="#407bff" d="M28 39 30 36" stroke-linecap="butt"/>
+ </g>
+</svg>
+
