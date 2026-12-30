@@ -6,7 +6,7 @@ const {pinWorkspaceRoot,assertWorkspaceRoot}=require('./local-tools.cjs');
 const {validateGroupToolReceipts}=require('./group-tool-receipts.cjs');
 const {isLocalConfig,isGroupLocalOptions}=require('./group-local-settings.cjs');
 const {isCliConfig}=require('./cli-profile-settings.cjs');
-const MAX={agents:32,rooms:16,participants:8,targets:4,messages:200,turns:50,room:2*1024*1024,global:32*1024*1024,input:8192,reply:16384};
+const MAX={agents:32,rooms:64,participants:8,targets:4,messages:200,turns:50,room:2*1024*1024,global:32*1024*1024,input:8192,reply:16384};
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const HASH=/^[a-f0-9]{64}$/,ALIAS=/^[a-z][a-z0-9_-]{1,23}$/,COLOR=/^#[0-9a-f]{6}$/i;
 const CONTROL=/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
@@ -40,7 +40,20 @@ function agentValid(a){
  if(own(a,'cliConfig'))ok(a.engine!=='ollama'&&!own(a,'localConfig')&&isCliConfig(a.cliConfig,a.engine,a.model),'Configuración CLI no válida');
 }
 function roomValid(r){
- ok(exact(r,['id','revision','title','workspaceId','participantIds','createdAt'])&&uuid(r.id)&&rev(r.revision)&&uuid(r.workspaceId)&&str(r.title,{chars:80})&&stamp(r.createdAt)&&Array.isArray(r.participantIds)&&r.participantIds.length>=1&&r.participantIds.length<=MAX.participants&&r.participantIds.every(uuid)&&new Set(r.participantIds).size===r.participantIds.length);
+ ok(exact(r,['id','revision','title','workspaceId','participantIds','createdAt','kind','directAgentId','archivedAt','memberSince'],['id','revision','title','workspaceId','participantIds','createdAt']));
+ ok(uuid(r.id)&&rev(r.revision)&&str(r.title,{chars:80})&&stamp(r.createdAt)&&Array.isArray(r.participantIds)&&r.participantIds.length>=1&&r.participantIds.length<=MAX.participants&&r.participantIds.every(uuid)&&new Set(r.participantIds).size===r.participantIds.length);
+ if(own(r,'kind'))ok(r.kind==='group'||r.kind==='direct','Tipo de sala no válido');
+ if(r.kind==='direct'){
+  ok(own(r,'directAgentId')&&uuid(r.directAgentId)&&r.participantIds.length===1&&r.participantIds[0]===r.directAgentId,'Chat individual no válido');
+  ok(r.workspaceId===null||uuid(r.workspaceId),'Espacio de chat individual no válido');
+ }else{
+  ok(!own(r,'directAgentId')&&uuid(r.workspaceId),'Sala grupal no válida');
+ }
+ if(own(r,'archivedAt'))ok(stamp(r.archivedAt),'Fecha de archivo no válida');
+ if(own(r,'memberSince')){
+  ok(plain(r.memberSince),'Registro de ingreso no válido');
+  for(const [k,v] of Object.entries(r.memberSince))ok(uuid(k)&&r.participantIds.includes(k)&&stamp(v),'Registro de ingreso no válido');
+ }
 }
 const TURN_FIELDS=['id','roomId','state','targets','createdAt','updatedAt','digest','contextDigest','userMessageId'];
 const COMMIT_FIELDS=['roomId','expectedRevision','expectedSeq','text','digest','recipients','contextDigest'];
@@ -72,7 +85,7 @@ function targetValid(t){
  ok(exact(t,['agentId','agentRevision','alias','label','engine','model','state','reason','responseId','metrics','readTools','toolReceipts','localExecution','cliConfig'],['agentId','agentRevision','alias','label','engine','model','state']));
  // Validate immutable presentation/model snapshot using the same profile validators.
  agentValid({id:t.agentId,revision:t.agentRevision,alias:t.alias,label:t.label,color:'#000000',engine:t.engine,model:t.model,role:'',enabled:true});
- ok(STATES.includes(t.state)&&(t.engine==='ollama'?t.state!=='cli_pending':t.state==='cli_pending'));
+ ok(STATES.includes(t.state)&&(t.engine==='ollama'?t.state!=='cli_pending':(t.state==='cli_pending'||t.engine==='codex'||t.engine==='agy')));
  if(own(t,'readTools'))ok(t.readTools===true&&t.engine==='ollama','Alcance de herramientas no válido');
  if(own(t,'localExecution'))ok(t.engine==='ollama'&&exact(t.localExecution,['modelDigest','options'])&&hash(t.localExecution.modelDigest)&&isGroupLocalOptions(t.localExecution.options,t.readTools===true),'Parámetros locales no válidos');
  if(own(t,'cliConfig'))ok(t.engine!=='ollama'&&!own(t,'localExecution')&&isCliConfig(t.cliConfig,t.engine,t.model),'Configuración CLI no válida');
@@ -84,20 +97,21 @@ function targetValid(t){
 }
 function dataValid(d){
  ok(exact(d,['agents','rooms'])&&Array.isArray(d.agents)&&d.agents.length<=MAX.agents&&Array.isArray(d.rooms)&&d.rooms.length<=MAX.rooms);
- const ids=new Set(),aliases=new Set(),digests=new Set();
+ const ids=new Set(),aliases=new Set(),digests=new Set(),directAgents=new Set();
  const unique=x=>{ok(!ids.has(x));ids.add(x);};
  for(const a of d.agents){agentValid(a);unique(a.id);ok(!aliases.has(a.alias));aliases.add(a.alias);}
  const agentIds=new Set(d.agents.map(a=>a.id));
  for(const entry of d.rooms){
   ok(exact(entry,['room','messages','turns','seq'])&&size(entry)<=MAX.room);
   const {room,messages,turns,seq}=entry;roomValid(room);unique(room.id);ok(room.participantIds.every(i=>agentIds.has(i)));
+  if(room.kind==='direct'){ok(agentIds.has(room.directAgentId)&&!directAgents.has(room.directAgentId),'Chat individual duplicado o huérfano');directAgents.add(room.directAgentId);}
   ok(Array.isArray(messages)&&messages.length<=MAX.messages&&Array.isArray(turns)&&turns.length<=MAX.turns&&seq===messages.length);
   const msgMap=new Map();
   for(let i=0;i<messages.length;i++){
    const m=messages[i],common=['id','seq','turnId','author','text','state','createdAt'];
    ok(uuid(m?.id)&&m.seq===i+1&&uuid(m.turnId)&&stamp(m.createdAt));unique(m.id);msgMap.set(m.id,m);
    if(m.author?.kind==='user'){ok(exact(m,common)&&exact(m.author,['kind','label'])&&m.author.label==='Tú'&&m.state==='sent'&&str(m.text,{chars:4000,bytes:MAX.input}));}
-   else{ok(exact(m,[...common,'engine','model'])&&exact(m.author,['kind','id','alias','label'])&&m.author.kind==='agent'&&uuid(m.author.id)&&typeof m.author.alias==='string'&&ALIAS.test(m.author.alias)&&str(m.author.label,{chars:60})&&m.engine==='ollama'&&typeof m.model==='string'&&['succeeded','partial'].includes(m.state)&&str(m.text,{chars:MAX.reply,bytes:MAX.reply}));}
+   else{ok(exact(m,[...common,'engine','model'])&&exact(m.author,['kind','id','alias','label'])&&m.author.kind==='agent'&&uuid(m.author.id)&&typeof m.author.alias==='string'&&ALIAS.test(m.author.alias)&&str(m.author.label,{chars:60})&&ENGINES.includes(m.engine)&&(m.engine==='ollama'?typeof m.model==='string':(m.model===null||typeof m.model==='string'))&&['succeeded','partial'].includes(m.state)&&str(m.text,{chars:MAX.reply,bytes:MAX.reply}));}
   }
   const claimed=new Set();
   for(const t of turns){
@@ -108,7 +122,7 @@ function dataValid(d){
    const user=msgMap.get(t.userMessageId);ok(user?.turnId===t.id&&user.author.kind==='user');
    const targetIds=new Set();
    for(const target of t.targets){
-    targetValid(target);ok(room.participantIds.includes(target.agentId)&&!targetIds.has(target.agentId));targetIds.add(target.agentId);
+    targetValid(target);ok(agentIds.has(target.agentId)&&(!TERMINAL.includes(target.state)?room.participantIds.includes(target.agentId):true)&&!targetIds.has(target.agentId));targetIds.add(target.agentId);
     if(target.responseId){ok(!claimed.has(target.responseId));claimed.add(target.responseId);const m=msgMap.get(target.responseId);ok(m?.turnId===t.id&&m.author.id===target.agentId&&m.author.alias===target.alias&&m.author.label===target.label&&m.state===target.state&&m.engine===target.engine&&m.model===target.model);}
    }
    if(t.targets.some(x=>own(x,'localExecution')))ok(t.targets.filter(x=>x.engine==='ollama').every(x=>own(x,'localExecution')),'Instantánea local incompleta');
@@ -118,7 +132,7 @@ function dataValid(d){
  }
  ok(size(d)<=MAX.global-1024,'Límite de almacenamiento');
 }
-const eqPath=(a,b)=>process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b;
+const eqPath=(a,b)=>(process.platform==='win32'||process.platform==='darwin')?a.toLowerCase()===b.toLowerCase():a===b;
 const same=(a,b)=>a.ino===b.ino&&a.dev===b.dev&&a.ino!==0n&&a.birthtimeNs===b.birthtimeNs;
 const changed=(a,b)=>!same(a,b)||a.size!==b.size||a.mtimeNs!==b.mtimeNs||a.ctimeNs!==b.ctimeNs;
 function createGroupsStore({root,workspaceExists,clock=Date.now,id=crypto.randomUUID}={}){
@@ -170,15 +184,24 @@ function createGroupsStore({root,workspaceExists,clock=Date.now,id=crypto.random
   const get=(d,tid)=>{ok(uuid(tid));for(const r of d.rooms){const t=r.turns.find(x=>x.id===tid);if(t)return {r,t};}throw new GroupError('Turno desconocido');};
   const read=fn=>guard(()=>copy(fn(raw().data)));
   const mutate=fn=>guard(()=>{const snapshot=raw(),d=snapshot.data;const output=fn(d);save(d,snapshot);return copy(output);});
+  function makeDirectRoom(d,agent){
+   const room={id:newId(),revision:1,title:agent.label,workspaceId:null,participantIds:[agent.id],createdAt:now(),kind:'direct',directAgentId:agent.id};
+   roomValid(room);d.rooms.push({room,messages:[],turns:[],seq:0});return room;
+  }
   function listAgents(){return read(d=>d.agents);}
-  function createAgent(input){return mutate(d=>{
+  function createAgent(input,opts={}){return mutate(d=>{
    ok(exact(input,A_USER,['alias','label','engine','model'])&&d.agents.length<MAX.agents);
-   const a={id:newId(),revision:1,alias:input.alias,label:input.label,color:own(input,'color')?input.color:'#64748b',engine:input.engine,model:input.model,role:own(input,'role')?input.role:'',enabled:own(input,'enabled')?input.enabled:true,...(own(input,'localConfig')?{localConfig:input.localConfig}:{}),...(own(input,'cliConfig')?{cliConfig:input.cliConfig}:{})};agentValid(a);ok(!d.agents.some(x=>x.alias===a.alias),'Alias ya utilizado');d.agents.push(a);return a;
+   const a={id:newId(),revision:1,alias:input.alias,label:input.label,color:own(input,'color')?input.color:'#64748b',engine:input.engine,model:input.model,role:own(input,'role')?input.role:'',enabled:own(input,'enabled')?input.enabled:true,...(own(input,'localConfig')?{localConfig:input.localConfig}:{}),...(own(input,'cliConfig')?{cliConfig:input.cliConfig}:{})};agentValid(a);ok(!d.agents.some(x=>x.alias===a.alias),'Alias ya utilizado');d.agents.push(a);
+   if(opts?.createDirect===true&&d.rooms.length<MAX.rooms)makeDirectRoom(d,a);
+   return a;
   });}
   function updateAgent(aid,expectedRevision,patch){return mutate(d=>{
    ok(uuid(aid)&&rev(expectedRevision)&&exact(patch,A_USER,[])&&Object.keys(patch).length>0);
    const i=d.agents.findIndex(a=>a.id===aid);ok(i>=0&&d.agents[i].revision===expectedRevision,'Perfil cambiado');
-   const a={...d.agents[i],...patch,revision:expectedRevision+1};if(own(patch,'localConfig')&&patch.localConfig===null)delete a.localConfig;if(own(patch,'cliConfig')&&patch.cliConfig===null)delete a.cliConfig;agentValid(a);ok(!d.agents.some(x=>x.id!==aid&&x.alias===a.alias),'Alias ya utilizado');d.agents[i]=a;return a;
+   const prevLabel=d.agents[i].label;
+   const a={...d.agents[i],...patch,revision:expectedRevision+1};if(own(patch,'localConfig')&&patch.localConfig===null)delete a.localConfig;if(own(patch,'cliConfig')&&patch.cliConfig===null)delete a.cliConfig;agentValid(a);ok(!d.agents.some(x=>x.id!==aid&&x.alias===a.alias),'Alias ya utilizado');d.agents[i]=a;
+   if(a.label!==prevLabel){const dr=d.rooms.find(x=>x.room.kind==='direct'&&x.room.directAgentId===aid);if(dr&&dr.room.title===prevLabel){dr.room.title=a.label;dr.room.revision++;roomValid(dr.room);}}
+   return a;
   });}
   function listRooms(){return read(d=>d.rooms.map(r=>r.room));}
   function createRoom(input){return mutate(d=>{
@@ -187,14 +210,86 @@ function createGroupsStore({root,workspaceExists,clock=Date.now,id=crypto.random
    ok(workspaceExists(room.workspaceId)===true,'Espacio desconocido');ok(room.participantIds.every(x=>d.agents.some(a=>a.id===x&&a.enabled)),'Participante no disponible');
    d.rooms.push({room,messages:[],turns:[],seq:0});return room;
   });}
+  function ensureDirectRoom(agentId){return mutate(d=>{
+   ok(uuid(agentId),'Perfil no válido');
+   const agent=d.agents.find(x=>x.id===agentId);ok(agent,'Perfil desconocido');
+   const existing=d.rooms.find(x=>x.room.kind==='direct'&&x.room.directAgentId===agentId);
+   if(existing)return existing.room;
+   ok(d.rooms.length<MAX.rooms,'Límite de salas alcanzado');
+   return makeDirectRoom(d,agent);
+  });}
+  function ensureDirectRoomsForAll(){return guard(()=>{
+   const prior=raw(),d=prior.data;let created=0;
+   for(const a of d.agents){
+    if(d.rooms.some(x=>x.room.kind==='direct'&&x.room.directAgentId===a.id))continue;
+    if(d.rooms.length>=MAX.rooms)break;
+    makeDirectRoom(d,a);created++;
+   }
+   if(created)save(d,prior);return created;
+  });}
+  function hasActiveTurn(entry){
+   return entry.turns.some(t=>t.targets.some(x=>!TERMINAL.includes(x.state)));
+  }
+  function updateRoom(roomId,expectedRevision,patch){return mutate(d=>{
+   ok(uuid(roomId)&&rev(expectedRevision)&&exact(patch,['title','participantIds','workspaceId','archived'],[])&&Object.keys(patch).length>0,'Actualización de sala no válida');
+   const entry=getRoom(d,roomId);
+   ok(entry.room.revision===expectedRevision,'La sala ha cambiado; actualiza antes de editar');
+   ok(!hasActiveTurn(entry),'No se puede modificar una sala con un turno activo');
+   const next=copy(entry.room);
+   if(own(patch,'title')){ok(str(patch.title,{chars:80}),'Nombre de sala no válido');next.title=patch.title;}
+   if(own(patch,'workspaceId')){
+    if(next.kind==='direct')ok(patch.workspaceId===null||(uuid(patch.workspaceId)&&workspaceExists(patch.workspaceId)===true),'Espacio de trabajo no válido');
+    else ok(uuid(patch.workspaceId)&&workspaceExists(patch.workspaceId)===true,'Espacio de trabajo no válido');
+    next.workspaceId=patch.workspaceId;
+   }
+   if(own(patch,'participantIds')){
+    ok(next.kind!=='direct','No se pueden cambiar los integrantes de un chat individual');
+    ok(Array.isArray(patch.participantIds)&&patch.participantIds.length>=1&&patch.participantIds.length<=MAX.participants&&patch.participantIds.every(uuid)&&new Set(patch.participantIds).size===patch.participantIds.length,'Lista de integrantes no válida');
+    const prevIds=new Set(entry.room.participantIds);
+    for(const pid of patch.participantIds){
+     const ag=d.agents.find(x=>x.id===pid);
+     ok(ag,'Perfil desconocido');
+     if(!prevIds.has(pid))ok(ag.enabled===true,'Solo se pueden añadir perfiles habilitados');
+    }
+    const nextSince={...(next.memberSince||{})};
+    for(const pid of Object.keys(nextSince))if(!patch.participantIds.includes(pid))delete nextSince[pid];
+    for(const pid of patch.participantIds)if(!prevIds.has(pid)&&entry.seq>0)nextSince[pid]=entry.seq;
+    if(Object.keys(nextSince).length>0)next.memberSince=nextSince;else delete next.memberSince;
+    next.participantIds=[...patch.participantIds];
+   }
+   if(own(patch,'archived')){
+    ok(typeof patch.archived==='boolean','Estado de archivo no válido');
+    if(patch.archived){if(!own(next,'archivedAt'))next.archivedAt=now();}
+    else delete next.archivedAt;
+   }
+   next.revision=expectedRevision+1;
+   roomValid(next);
+   entry.room=next;
+   return next;
+  });}
+  function deleteRoom(roomId,expectedRevision){return mutate(d=>{
+   ok(uuid(roomId)&&rev(expectedRevision),'Solicitud de eliminación no válida');
+   const idx=d.rooms.findIndex(x=>x.room.id===roomId);ok(idx>=0,'Sala desconocida');
+   const entry=d.rooms[idx];
+   ok(entry.room.kind!=='direct','Los chats individuales no se eliminan; puedes archivarlos');
+   ok(entry.room.revision===expectedRevision,'La sala ha cambiado; actualiza antes de eliminar');
+   ok(!hasActiveTurn(entry),'No se puede eliminar una sala con un turno activo');
+   d.rooms.splice(idx,1);
+   return {deleted:true,id:roomId};
+  });}
   function readRoom(rid){return read(d=>getRoom(d,rid));}
   function getTurn(tid){return read(d=>get(d,tid).t);}
   function addMessage(r,m){ok(r.messages.length<MAX.messages,'Límite de mensajes');const msg={id:newId(),seq:++r.seq,...m};r.messages.push(msg);return msg.id;}
   function commitTurn(input){return mutate(d=>{
-   ok(exact(input,[...COMMIT_FIELDS,'skillRef','toolAgentId','localExecutions'],COMMIT_FIELDS)&&rev(input.expectedRevision)&&stamp(input.expectedSeq)&&str(input.text,{chars:4000,bytes:MAX.input})&&hash(input.digest)&&hash(input.contextDigest)&&Array.isArray(input.recipients)&&input.recipients.length>=1&&input.recipients.length<=MAX.targets);
+   ok(exact(input,[...COMMIT_FIELDS,'skillRef','toolAgentId','localExecutions','directCli'],COMMIT_FIELDS)&&rev(input.expectedRevision)&&stamp(input.expectedSeq)&&str(input.text,{chars:4000,bytes:MAX.input})&&hash(input.digest)&&hash(input.contextDigest)&&Array.isArray(input.recipients)&&input.recipients.length>=1&&input.recipients.length<=MAX.targets);
+   if(own(input,'directCli'))ok(typeof input.directCli==='boolean','Marca directCli inválida');
+   const directCli=input.directCli===true;
    if(own(input,'skillRef')){skillRefValid(input.skillRef);ok(input.recipients.some(x=>x?.engine==='ollama'),'Skill requiere un destinatario local');}
    if(own(input,'toolAgentId'))ok(uuid(input.toolAgentId)&&input.recipients.some(x=>x?.id===input.toolAgentId&&x.engine==='ollama'&&x.enabled===true),'Destinatario de herramientas no válido');
-   const r=getRoom(d,input.roomId);ok(r.room.revision===input.expectedRevision&&r.seq===input.expectedSeq,'Sala o contexto cambiado');ok(workspaceExists(r.room.workspaceId)===true,'Espacio desconocido');
+   const r=getRoom(d,input.roomId);ok(r.room.revision===input.expectedRevision&&r.seq===input.expectedSeq,'Sala o contexto cambiado');
+   ok(!own(r.room,'archivedAt'),'La sala está archivada');
+   if(r.room.workspaceId!==null)ok(workspaceExists(r.room.workspaceId)===true,'Espacio desconocido');
+   else ok(!own(input,'skillRef')&&!own(input,'toolAgentId'),'Selecciona un espacio de trabajo para usar skills o herramientas');
    ok(r.turns.length<MAX.turns&&!d.rooms.some(x=>x.turns.some(t=>t.digest===input.digest)),'Turno ya admitido o límite de turnos');
    const localExecutions=new Map();
    if(own(input,'localExecutions')){
@@ -220,12 +315,12 @@ function createGroupsStore({root,workspaceExists,clock=Date.now,id=crypto.random
    const unique=new Set(),targets=input.recipients.map(a=>{
     agentValid(a);const current=d.agents.find(x=>x.id===a.id);ok(current?.enabled&&r.room.participantIds.includes(a.id)&&!unique.has(a.id)&&canonical(current)===canonical(a),'Destinatario cambiado');
     if(a.engine==='ollama'&&own(input,'localExecutions'))ok(localExecutions.has(a.id),'Instantánea local incompleta');if(own(a,'localConfig'))ok(localExecutions.has(a.id),'Falta configuración local autorizada');
-    unique.add(a.id);return {agentId:a.id,agentRevision:a.revision,alias:a.alias,label:a.label,engine:a.engine,model:a.model,state:a.engine==='ollama'?'queued':'cli_pending',...(input.toolAgentId===a.id?{readTools:true}:{}),...(localExecutions.has(a.id)?{localExecution:localExecutions.get(a.id)}:{}),...(own(a,'cliConfig')?{cliConfig:copy(a.cliConfig)}:{})};
+    unique.add(a.id);return {agentId:a.id,agentRevision:a.revision,alias:a.alias,label:a.label,engine:a.engine,model:a.model,state:(a.engine==='ollama'||directCli)?'queued':'cli_pending',...(input.toolAgentId===a.id?{readTools:true}:{}),...(localExecutions.has(a.id)?{localExecution:localExecutions.get(a.id)}:{}),...(own(a,'cliConfig')?{cliConfig:copy(a.cliConfig)}:{})};
    });
    // Reserve all possible response message slots at admission, including pending
    // locals from earlier admitted turns. No success can fail just due to count.
    const pending=r.turns.flatMap(t=>t.targets).filter(t=>!TERMINAL.includes(t.state)).length;
-   ok(r.messages.length+pending+1+targets.filter(t=>t.engine==='ollama').length<=MAX.messages,'Límite de mensajes');
+   ok(r.messages.length+pending+1+targets.filter(t=>t.engine==='ollama'||directCli).length<=MAX.messages,'Límite de mensajes');
    const tid=newId(),createdAt=now();const userMessageId=addMessage(r,{turnId:tid,author:{kind:'user',label:'Tú'},text:input.text,state:'sent',createdAt});
    const t={id:tid,roomId:r.room.id,state:aggregate(targets),targets,createdAt,updatedAt:createdAt,digest:input.digest,contextDigest:input.contextDigest,userMessageId,...(own(input,'skillRef')?{skillRef:copy(input.skillRef)}:{})};r.turns.push(t);
    // Reserve worst-case escaped response and metadata bytes before admission.
@@ -251,7 +346,7 @@ function createGroupsStore({root,workspaceExists,clock=Date.now,id=crypto.random
    for(const r of d.rooms)for(const t of r.turns){let dirty=false;for(const x of t.targets)if(['queued','running','cancel_requested'].includes(x.state)){x.state='interrupted';x.reason='restart';dirty=true;count++;}if(dirty){t.state=aggregate(t.targets);t.updatedAt=now();}}
    if(count)save(d,prior);return count;
   });}
-  return {listAgents,createAgent,updateAgent,listRooms,createRoom,readRoom,commitTurn,recordTarget,getTurn,recoverInterrupted};
+  return {listAgents,createAgent,updateAgent,listRooms,createRoom,ensureDirectRoom,ensureDirectRoomsForAll,updateRoom,deleteRoom,readRoom,commitTurn,recordTarget,getTurn,recoverInterrupted};
  });
 }
 module.exports={createGroupsStore};

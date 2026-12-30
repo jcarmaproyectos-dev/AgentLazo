@@ -1,0 +1,355 @@
+.shell .alz-orbit {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+  color: #eef3ff;
+  --panel: #222836;
+  --line: #454e66;
+  --muted: #b9c3db;
+  --accent: #9ebcff;
+  --hue: #80e6d3;
+  --hilite: #5065ef;
+  --glass: #1f2636f7;
+  --fog: #111827dd;
+}
+.shell.light .alz-orbit {
+  color: #15224a;
+  --panel: #fff;
+  --line: #d3dcee;
+  --muted: #4b5982;
+  --accent: #354ad7;
+  --hue: #067b70;
+  --glass: #fcfdfffa;
+  --fog: #e1e9fcf5;
+}
+.shell > .overlay {
+  z-index: 50;
+}
+.shell .alz-orbit button {
+  padding: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  color: inherit;
+  overflow: visible;
+}
+.shell .alz-orbit button:focus-visible {
+  outline: 3px solid var(--accent);
+}
+.shell .alz-orbit .orb small {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  background: #4056d6;
+  color: white;
+  border-radius: 20px;
+  padding: 2px 6px;
+}
+.shell .alz-orbit .orb:disabled {
+  filter: grayscale(1) brightness(0.6);
+}
+#orbit-track .grip {
+  stroke: transparent;
+  stroke-width: 36;
+  fill: none;
+  pointer-events: stroke;
+  cursor: grab;
+  touch-action: none;
+}
+#orbit-veil,
+#orbit-plane {
+  position: fixed;
+  inset: 0;
+}
+#orbit-veil {
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(
+      circle at var(--x) var(--y),
+      var(--fog) 0px,
+      var(--fog) 130px,
+      transparent 380px
+    ),
+    #080e201c;
+  transition: opacity 0.2s;
+}
+.open #orbit-veil {
+  opacity: 1;
+}
+#orbit-plane {
+  pointer-events: none;
+  overflow: hidden;
+  isolation: isolate;
+  z-index: 3;
+}
+#orbit-dock {
+  position: absolute;
+  width: 0;
+  height: 0;
+  touch-action: none;
+  transform: scale(var(--z, 1));
+}
+#orbit-hub,
+.shell .alz-orbit .orb {
+  position: absolute;
+  pointer-events: auto;
+  border-radius: 50%;
+  touch-action: none;
+}
+#orbit-hub {
+  z-index: 8;
+  width: 68px;
+  height: 68px;
+  left: -34px;
+  top: -34px;
+  cursor: grab;
+  background: radial-gradient(
+    ellipse at 34% 10%,
+    #394770,
+    #191e35 60%,
+    #0e1326
+  );
+  border: 1px solid #879eff;
+  box-shadow:
+    0 10px 24px #080f3766,
+    0 0 0 5px #788dff25,
+    inset 0 1px 5px #ffffff42;
+  transition: scale 0.18s;
+}
+#orbit-hub img {
+  width: 44px;
+  height: 44px;
+  pointer-events: none;
+  transition: transform 0.42s cubic-bezier(0.16, 0.88, 0.25, 1.3);
+}
+#orbit-hub:hover {
+  scale: 1.09;
+}
+#orbit-hub:active {
+  cursor: grabbing;
+}
+.open #orbit-hub img {
+  transform: rotate(120deg);
+}
+#orbit-hub:before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 25deg,
+    #93baff,
+    transparent 24%,
+    #83f5d2 34%,
+    transparent 55%,
+    #c599ff 67%,
+    transparent 85%,
+    #93baff
+  );
+  mask: radial-gradient(closest-side, transparent 93%, black 95%);
+  opacity: 0.87;
+}
+#orbit-hub:after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border: 1px solid #9ab4ff;
+  border-radius: 50%;
+  opacity: 0;
+}
+.open #orbit-hub:after {
+  animation: orbitPulse 0.54s ease-out;
+}
+@keyframes orbitPulse {
+  from {
+    opacity: 0.9;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
+#orbit-track {
+  position: absolute;
+  left: -245px;
+  top: -245px;
+  width: 490px;
+  height: 490px;
+  overflow: visible;
+  pointer-events: none;
+}
+#orbit-track {
+  color: var(--accent);
+}
+#orbit-track .rail {
+  fill: none;
+  stroke: currentColor;
+  opacity: 0.46;
+  stroke-width: 1.4;
+}
+#orbit-track .dots {
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-dasharray: 1 7;
+  stroke-linecap: round;
+  opacity: 0.5;
+  fill: none;
+}
+#orbit-ring {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  transition:
+    transform 0.33s cubic-bezier(0.17, 0.8, 0.24, 1),
+    opacity 0.16s;
+}
+.alz-orbit:not(.open) #orbit-ring {
+  opacity: 0;
+  transform: scale(0.25) rotate(-17deg);
+}
+.alz-orbit:not(.open) #orbit-ring * {
+  pointer-events: none !important;
+}
+.shell .alz-orbit .orb {
+  width: 60px;
+  height: 60px;
+  left: -30px;
+  top: -30px;
+  border: 1px solid var(--line);
+  background: var(--glass);
+  box-shadow:
+    0 7px 19px #050c2538,
+    inset 0 1px #ffffff14;
+  transition:
+    scale 0.19s cubic-bezier(0.17, 0.85, 0.25, 1.3),
+    background 0.18s,
+    color 0.18s;
+  flex-direction: column;
+  gap: 6px;
+  will-change: transform;
+}
+.orb svg {
+  width: 26px;
+  height: 26px;
+  pointer-events: none;
+  stroke-width: 1.8;
+}
+.orb span {
+  display: none;
+  pointer-events: none;
+}
+.shell .alz-orbit .orb[aria-current="page"] {
+  background: #4155d7;
+  color: white;
+  border-color: #95a6ff;
+}
+.shell .alz-orbit .orb:is(:hover, :focus-visible, .lit) {
+  scale: 1.32;
+  background: #5065ef;
+  border-color: #b6c4ff;
+  color: white;
+  --accent: white;
+  z-index: 5;
+  box-shadow:
+    0 7px 24px #2845e05c,
+    0 0 0 4px #96afff34;
+}
+#orbit-hint {
+  position: absolute;
+  background: var(--panel);
+  color: inherit;
+  white-space: nowrap;
+  box-shadow: 0 5px 16px #0e162a30;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 8px 13px;
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 10;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#orbit-hint small {
+  font-size: 11px;
+  color: var(--accent);
+}
+#orbit-hint[hidden] {
+  display: none;
+}
+.dragging #orbit-hub {
+  cursor: grabbing;
+  scale: 1.12;
+}
+.dragging #orbit-plane {
+  box-shadow: inset 0 0 0 3px #89a7fa9c;
+}
+#orbit-dock {
+  transition:
+    translate 0.32s cubic-bezier(0.22, 0.75, 0.22, 1),
+    filter 0.32s;
+}
+.idle #orbit-dock {
+  translate: var(--restX) var(--restY);
+  filter: brightness(0.65);
+}
+.dragging #orbit-dock {
+  transition: none;
+}
+.shell .alz-orbit .orb {
+  cursor: grab;
+}
+.spinning #orbit-plane,
+.spinning #orbit-plane * {
+  cursor: grabbing !important;
+}
+.spinning #orbit-plane {
+  pointer-events: auto;
+}
+.shell .alz-orbit.spinning .orb {
+  pointer-events: none !important;
+  scale: 1 !important;
+}
+#orbit-track .dots {
+  transition: stroke 0.15s;
+}
+.turning .dots,
+.spinning .dots {
+  stroke: var(--hue);
+  opacity: 0.85;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alz-orbit *,
+  .alz-orbit *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* Keep notices and the wheel on opposite sides, including during drag. */
+.shell:has(.alz-orbit.orbit-right:not(.open)) .az-stack {right: 92px}
+.shell:has(.alz-orbit.orbit-right.open) .az-stack {
+  left: 16px;
+  right: auto;
+}
+.shell .az-team-stack { top: 72px; }
+
+/* Mantener las proporciones de Ajustes de la base Mac al sustituir su barra lateral.
+   La rueda queda en el espacio lateral libre sin ensanchar las tarjetas. */
+.shell:has(.alz-orbit) .alz-settings-page {
+  width: calc(100% - 218px);
+  margin-inline: auto;
+}
+@media (max-width: 1120px) {
+  .shell:has(.alz-orbit) .alz-settings-page { width: calc(100% - 180px); }
+}
+@media (max-width: 780px) {
+  .shell:has(.alz-orbit) .alz-settings-page { width: calc(100% - 96px); }
+}

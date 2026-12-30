@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import {usePanelAlerts} from "./notifications";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { ResizeHandle, usePaneWidth } from "./resize-handle";
 import {
   BookOpen,
   Boxes,
@@ -223,6 +225,7 @@ function Inspector({ s }: { s?: Skill }) {
   );
 }
 export function SkillsPanel({ active, view }: { active: boolean; view: View }) {
+  const [railWidth, setRailWidth, resetRail] = usePaneWidth("agentlazo.width.sk.left", 215, 160, 360);
   const [skills, setSkills] = useState<Skill[]>([]),
     [spaces, setSpaces] = useState<Space[]>([]),
     [read, setRead] = useState<Skill>(),
@@ -248,10 +251,13 @@ export function SkillsPanel({ active, view }: { active: boolean; view: View }) {
     [url, setUrl] = useState(""),
     [spaceId, setSpaceId] = useState(""),
     [name, setName] = useState(""),
-    [chosen, setChosen] = useState("");
+    [chosen, setChosen] = useState(""),
+    [textOnlyHint, setTextOnlyHint] = useState(false),
+    [quickSpaceId, setQuickSpaceId] = useState("");
   const [status, setStatus] = useState(""),
     [err, setErr] = useState(""),
     [busy, setBusy] = useState("");
+  usePanelAlerts(active,view==="skills"?"Skills":"Espacios",err,status);
   const generation = useRef(0),
     lock = useRef(false);
   const filteredSpaces = spaces.filter((s) =>
@@ -334,13 +340,27 @@ export function SkillsPanel({ active, view }: { active: boolean; view: View }) {
       if (current()) setRead(r);
     });
   }
-  function preview(from: "local" | "github") {
+  function preview(from: "local" | "github" | "github-text", overrideUrl?: string) {
+    const targetUrl = (overrideUrl ?? url).trim();
+    if (overrideUrl !== undefined) setUrl(targetUrl);
     void run("Preparando vista previa…", async (current) => {
       setOffer(undefined);
-      const r =
-        from === "local"
-          ? await ipc("skillsPreviewLocal")
-          : await ipc("skillsPreviewGitHub", { url: url.trim() });
+      setTextOnlyHint(false);
+      let r: any;
+      try {
+        r =
+          from === "local"
+            ? await ipc("skillsPreviewLocal")
+            : from === "github-text"
+              ? await ipc("skillsPreviewGitHubTextOnly", { url: targetUrl })
+              : await ipc("skillsPreviewGitHub", { url: targetUrl });
+      } catch (e) {
+        if (current() && from === "github") {
+          const msg = errorText(e);
+          if (/ejecut|árbol|truncado|límite|tamaño|enlace|submódulo/i.test(msg)) setTextOnlyHint(true);
+        }
+        throw e;
+      }
       if (!current()) return;
       if (stop(r)) {
         setStatus("Selección cancelada. No se ha instalado nada.");
@@ -349,6 +369,10 @@ export function SkillsPanel({ active, view }: { active: boolean; view: View }) {
       if (!validSkill(r) || !r.previewId || typeof r.instructions !== "string")
         throw Error("La vista previa está incompleta. No se puede instalar.");
       setOffer(r);
+      if (from === "github-text") {
+        setExploring(false);
+        setAdding(true);
+      }
     });
   }
   function install() {
@@ -448,11 +472,15 @@ export function SkillsPanel({ active, view }: { active: boolean; view: View }) {
                   {e.note&&<small>{e.note}</small>}
                   <small>{e.verification||"Fuente revisada; importación no comprobada."}</small>
                   <div className="alz-sk-buttons">
-                    {e.kind==="skill"&&!e.sourceOnly&&<button className="alz-sk-primary" disabled={!!busy} onClick={()=>{setExploring(false);setAdding(true);setOffer(undefined);setUrl(e.source);setErr("");setStatus("");}}>Ver y descargar</button>}
+                    {e.kind==="skill"&&!e.sourceOnly&&<>
+                      <button className="alz-sk-primary" disabled={!!busy} onClick={()=>{setExploring(false);setAdding(true);setOffer(undefined);setUrl(e.source);setErr("");setStatus("");}}>Ver y descargar</button>
+                      <button disabled={!!busy} onClick={()=>{setExploring(false);setAdding(true);setOffer(undefined);setErr("");setStatus("");preview("github",e.source);}}>Descargar directo</button>
+                    </>}
+                    {e.kind==="skill"&&e.sourceOnly&&<button className="alz-sk-primary" disabled={!!busy} onClick={()=>{setErr("");setStatus("");preview("github-text",e.source);}}>Descargar instrucciones</button>}
                     <button disabled={!!busy} onClick={()=>void run("Abriendo origen.",async current=>{await ipc("skillsCatalogSource",{id:e.id});if(current())setStatus("Origen abierto en el navegador.");})}>{e.kind==="connector"?"Guía oficial":e.kind==="plugin"?"Abrir origen oficial":"Ver origen"}</button>
                     {e.account&&<button disabled={!!busy} onClick={()=>{if(e.account==="firebase"){setFirebaseOpen(true);return;}void run("Abriendo guía de conexión.",async current=>{await ipc("download",{id:e.account!});if(current())setStatus("Guía de conexión abierta. Cuenta no verificada; herramientas no integradas.");});}}>Conectar cuenta</button>}
                   </div>
-                  {e.kind!=="skill"?<small>Solo información · integración pendiente en AgentLazo.</small>:e.sourceOnly&&<small>Descarga integrada pendiente de compatibilidad.</small>}
+                  {e.kind!=="skill"?<small>Solo información · integración pendiente en AgentLazo.</small>:e.sourceOnly&&<small>Se importa solo la documentación e instrucciones (sin scripts).</small>}
                 </article>);
   if (!active) return null;
   return (
@@ -482,11 +510,12 @@ export function SkillsPanel({ active, view }: { active: boolean; view: View }) {
           <RefreshCw size={15} />
         </button>
       </div>
-      <div className={"alz-sk-board"+(exploring&&view==="skills"?" is-directory":"")}>
+      <div className={"alz-sk-board"+(exploring&&view==="skills"?" is-directory":"")} style={{"--sk-left": railWidth + "px"} as CSSProperties}>
         <div
           className="alz-sk-rail"
           aria-label={view === "skills" ? "Catálogo" : "Tus espacios"}
         >
+          <ResizeHandle side="left" label="Redimensionar panel lateral" onDelta={(dx) => setRailWidth(railWidth + dx)} onReset={resetRail} />
           {view === "skills" ? (
             <>
               <div className="alz-sk-kicker">Biblioteca · {skills.length}</div>
@@ -684,13 +713,23 @@ export function SkillsPanel({ active, view }: { active: boolean; view: View }) {
                         onChange={(e) => setUrl(e.target.value)}
                       />
                     </label>
-                    <button
-                      className="alz-sk-primary"
-                      disabled={!!busy || !url.trim()}
-                      onClick={() => preview("github")}
-                    >
-                      Ver vista previa
-                    </button>
+                    <div className="alz-sk-buttons">
+                      <button
+                        className="alz-sk-primary"
+                        disabled={!!busy || !url.trim()}
+                        onClick={() => preview("github")}
+                      >
+                        Ver vista previa
+                      </button>
+                      {textOnlyHint && (
+                        <button
+                          disabled={!!busy || !url.trim()}
+                          onClick={() => preview("github-text")}
+                        >
+                          Importar solo instrucciones (omitir scripts)
+                        </button>
+                      )}
+                    </div>
                   </>
                 )}
               </>
@@ -707,6 +746,45 @@ export function SkillsPanel({ active, view }: { active: boolean; view: View }) {
                   En IA local puedes elegir esta versión por turno. No se envía
                   por sí sola a ningún agente.
                 </p>
+                {onlyText(read) && spaces.length > 0 && read.id && (
+                  <div className="alz-sk-buttons" style={{marginTop:12,alignItems:"center",flexWrap:"wrap"}}>
+                    <select
+                      aria-label="Espacio para asignar skill"
+                      value={quickSpaceId || spaces[0]?.id || ""}
+                      disabled={!!busy}
+                      onChange={(e) => setQuickSpaceId(e.target.value)}
+                    >
+                      {spaces.map((sp) => (
+                        <option key={sp.id} value={sp.id}>{sp.name}</option>
+                      ))}
+                    </select>
+                    <button
+                      disabled={!!busy}
+                      onClick={() => {
+                        const targetSpaceId = quickSpaceId || spaces[0]?.id;
+                        if (!targetSpaceId || !read.id) return;
+                        void run("Esperando confirmación…", async (current) => {
+                          const r = await ipc("skillsAssign", {
+                            workspaceId: targetSpaceId,
+                            skillId: read.id!,
+                          });
+                          if (!current()) return;
+                          if (stop(r)) {
+                            setStatus("Asignación no confirmada.");
+                            return;
+                          }
+                          const list = await workspaces();
+                          if (current()) {
+                            setSpaces(list);
+                            setStatus("Skill asignada al espacio.");
+                          }
+                        });
+                      }}
+                    >
+                      Asignar a espacio
+                    </button>
+                  </div>
+                )}
               </>
             ) : (
               <>

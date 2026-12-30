@@ -1,3 +1,4 @@
+const revealOrbit=require("./orbit-helper.cjs");
 // Synthetic standalone renderer; no authenticated browser, external network or models.
 const assert = require("node:assert/strict"),
   path = require("node:path"),
@@ -527,8 +528,9 @@ const root = path.resolve(__dirname, "..");
               });
               pending = null;
               return structuredClone(t);
+            case "groupsWorkspaceLink": { if(x.roomId!=="room"||x.expectedRevision!==1)throw Error("wrong room"); window.unlinked=false; return {status:"linked",workspaceId:"space",projectId:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}; }
             case "groupsHandoffPreview": {
-              if (window.unlinked) throw Error("Falta proyecto Git vinculado");
+              if (window.unlinked) throw Error("Error invoking remote method 'bridge': Error: Falta proyecto Git vinculado");
               if (
                 x.skillId &&
                 (x.skillId !== "skill-fixture" || window.skillChanged)
@@ -1015,7 +1017,7 @@ const root = path.resolve(__dirname, "..");
     await b("@todos").click();
     await b("Revisar envío").click();
     await page
-      .getByText(/CLI pendiente/)
+      .getByText(/Pendiente de envío/i)
       .first()
       .waitFor();
     await b("Confirmar revisión").click();
@@ -1117,6 +1119,7 @@ const root = path.resolve(__dirname, "..");
       .getByRole("alert")
       .getByText(/Falta proyecto Git vinculado/)
       .waitFor();
+    assert.equal(await page.getByText(/Error invoking remote method/).count(),0);
     await b("Abrir Espacios").waitFor();
     await b("Abrir Proyectos").waitFor();
     assert.equal(
@@ -1126,7 +1129,7 @@ const root = path.resolve(__dirname, "..");
       undefined,
       "Skill local nunca se hereda por CLI",
     );
-    await page.evaluate(() => (window.unlinked = false));
+    await b("Vincular espacio de esta sala").click(); await page.getByText("Espacio vinculado. Ya puedes preparar la tarea.").waitFor(); assert.equal(await page.evaluate(()=>window.unlinked),false);
     await cliSkill.selectOption("skill-fixture");
     await page.evaluate(() => (window.skillChanged = true));
     await b("Preparar tarea").click();
@@ -1489,7 +1492,7 @@ const root = path.resolve(__dirname, "..");
     await page.getByText("No instalado", { exact: true }).waitFor();
     assert.equal(await b("Prueba de laboratorio").isDisabled(), true);
     await b("Cerrar navegador").click();
-    await b("IA local").click();
+    await (await revealOrbit(page,"IA local")).click();
     assert.equal(await page.evaluate(() => window.classic), 7);
     const calls = await page.evaluate(() => window.calls);
     assert.equal(calls.filter((c) => c.op === "groupsTurnConfirm").length, 2);

@@ -23,6 +23,8 @@ const {
   checkpoint,
 } = require("./core/store.cjs");
 const { runner, prompt } = require("./core/runner.cjs");
+const {createGroupArtifacts}=require("./core/group-artifacts.cjs");
+let groupArtifacts;
 const setup = require("./core/setup.cjs");
 const {sourceFor}=require("./core/skills-directory.cjs");
 const {createFirebaseConnector}=require("./core/firebase-connector.cjs");
@@ -33,15 +35,40 @@ let onboardingPending;
 const { LocalOllama, resourceRisk, contextRisk, validateOptions, validateMessages } = require("./core/local-ollama.cjs");
 const { readSelected, createChatStore } = require("./core/local-chat.cjs");
 const {createSkillStore}=require("./core/skills-store.cjs");
-const {fetchGithubBundle}=require("./core/skills-github.cjs");
+const {fetchGithubBundle,fetchGithubTextOnly}=require("./core/skills-github.cjs");
+const {askCodex,askAgy}=require("./core/providers.cjs");
+const {createGroupCliChatAdapter}=require("./core/group-cli-chat-adapter.cjs");
 const {seedBuiltins,composeSelectedSkill,assertPreviewDatabase}=require("./core/skills-integration.cjs");
 const {prepareWorkspaceToolSession}=require("./core/workspace-tool-integration.cjs");
+const {createAgentBrowser,createBrowserToolSession}=require("./core/agent-browser.cjs");
 let skillStore; const skillPreviews=new Map();
 const requireSkills=()=>{if(!skillStore)throw Error("Biblioteca de skills no disponible en este perfil de prueba");return skillStore;};
 const rememberPreview=p=>{while(skillPreviews.size>=8)skillPreviews.delete(skillPreviews.keys().next().value);skillPreviews.set(p.previewId,{p,until:Date.now()+300000});return p;};
 const localOllama = new LocalOllama();
+let agentBrowser;
+let cachedLocal = { models: [], status: "unknown", observedAt: null };
+function rememberLocal(models, status) {
+  cachedLocal = {
+    models: Array.isArray(models)
+      ? models.filter(m => m && typeof m.name === "string").map(m => ({ name: m.name, size: m.size, digest: m.digest }))
+      : [],
+    status,
+    observedAt: Date.now(),
+  };
+  return cachedLocal;
+}
+async function readLocalModels() {
+  try {
+    const list = await localOllama.list();
+    rememberLocal(list, "available");
+    return { models: list, status: "available" };
+  } catch {
+    rememberLocal([], "unavailable");
+    return { models: [], status: "unavailable" };
+  }
+}
 let localEpoch=0,localPreflight=false,groupEpoch=0,cliEpoch=0,groupsStore,groupsCoordinator,cliHandoff,groupCliActions;
-function stopLocal(){localEpoch++;groupEpoch++;cliEpoch++;try{browserEpoch++;browserArchivePreviews.clear();Promise.resolve(browserManager?.stopAll()).catch(()=>{})}catch{};try{r?.revokeTeamConsent()}catch{};try{cliHandoff?.stop()}catch{};try{if(groupsCoordinator?.isActive())Promise.resolve(groupsCoordinator.cancelTurn()).catch(()=>{})}catch{};localOllama.stop();}
+function stopLocal(){localEpoch++;groupEpoch++;cliEpoch++;try{browserEpoch++;browserArchivePreviews.clear();Promise.resolve(browserManager?.stopAll()).catch(()=>{});Promise.resolve(agentBrowser?.stop()).catch(()=>{})}catch{};try{r?.revokeTeamConsent()}catch{};try{cliHandoff?.stop()}catch{};try{if(groupsCoordinator?.isActive())Promise.resolve(groupsCoordinator.cancelTurn()).catch(()=>{})}catch{};localOllama.stop();}
 let localChat;
 const localExports = new Map();
 const { providers } = require("./core/providers.cjs");
@@ -75,6 +102,8 @@ function snapshot() {
     })),
     tasks,
     rank,
+    cachedCli: cachedCli(rank),
+    cachedLocal,
     config: s.settings(),
     firstRunRequired: firstRun.firstRunRequired(s),
     history: s.history(),
@@ -138,7 +167,8 @@ function browserIdleAvailable(){return browserExternalAvailable()&&!browserManag
 function ensureBrowser(){if(!browserPlatformSupported||!browserRuntime||!browserManager)throw Error("Obscura no disponible en este perfil");return browserManager;}
 function browserPublicStatus(){
  const {OBSCURA_RELEASE}=require("./core/obscura-runtime.cjs");
- const platformSupported=browserPlatformSupported;const available=platformSupported&&browserIdleAvailable();return browserManager?{...browserManager.status(),available,fixtureAvailable:available&&BROWSER_FIXTURE_ENABLED,platformSupported}:{runtime:{state:"invalid",release:OBSCURA_RELEASE},session:null,available:false,fixtureAvailable:false,platformSupported};
+ const platformSupported=browserPlatformSupported;const available=platformSupported&&browserIdleAvailable();const base=browserManager?{...browserManager.status(),available,fixtureAvailable:available&&BROWSER_FIXTURE_ENABLED,platformSupported}:{runtime:{state:"invalid",release:OBSCURA_RELEASE},session:null,available:false,fixtureAvailable:false,platformSupported};
+ return {...base,agentBrowser:agentBrowser?agentBrowser.status():null};
 }
 function browserScope(raw){
  const snapshot=requireGroups().readRoom(raw.roomId),room=snapshot.room,agent=requireGroups().listAgents().find(a=>a.id===raw.agentId&&a.enabled&&room.participantIds.includes(a.id));
@@ -173,7 +203,7 @@ function storedTeamTask(t){
 }
 function legacyExclusive(op,x){
  if(op==="run"){try{return !storedTeamTask(s.task(x.id));}catch{return true;}}
- return ["localStart","localUnload","refresh","newRepo","link","request","config","prepare","reply","handoff","checkpoint","complete","integrate","mcp","open","diff","inspect","login","connect","skillsAssign","skillsCreateWorkspace","skillsPreviewGitHub","skillsPreviewLocal","skillsInstall","localAttach","memo","firebaseSession","firebaseVerify","claudeSession"].includes(op);
+ return ["localStart","localUnload","refresh","newRepo","link","request","config","prepare","reply","handoff","checkpoint","complete","integrate","mcp","open","diff","inspect","login","connect","skillsAssign","skillsCreateWorkspace","skillsPreviewGitHub","skillsPreviewGitHubTextOnly","skillsPreviewLocal","skillsInstall","localAttach","memo","firebaseSession","firebaseVerify","claudeSession"].includes(op);
 }
 function teamPolicyRead(){
  const state=r.teamState();
@@ -186,8 +216,7 @@ function groupAvailable(){return baseAvailable()&&!cliHandoff?.isActive()}
 function handoffAvailable(candidate){return baseAvailable()&&!groupsCoordinator?.isActive()||hybridDraftAvailable(candidate)}
 function requireGroups(){if(!groupsStore||!groupsCoordinator)throw Error("Sala de equipo no disponible en este perfil");return groupsStore;}
 function argsOnly(x,keys){if(!x||typeof x!=="object"||Array.isArray(x)||Object.keys(x).some(k=>!keys.includes(k)))throw Error("Solicitud de equipo inválida")}
-function cachedCli(){
- const rank=s.rank();
+function cachedCli(rank=s.rank()){
  return ["codex","agy"].map(engine=>{
   const p=s.get("provider",engine),v=rank.find(r=>r.agent===engine),fresh=!!v&&!v.stale&&Number.isFinite(v.remaining)&&v.remaining>=0&&v.remaining<=100;
   const models=Array.isArray(p?.models)?p.models.filter(m=>typeof m==="string"&&m.length>0&&m.length<=180&&!/[\x00-\x1f\x7f]/.test(m)).slice(0,100):[];
@@ -212,6 +241,10 @@ async function groupModelInput(a){
 }
 function requireGroupCliActions(){if(!groupCliActions)throw Error("Acciones CLI de equipo no disponibles");return groupCliActions;}
 function requireHandoff(){if(!cliHandoff)throw Error("Traspaso de equipo no disponible");return cliHandoff;}
+function requireArtifacts(){
+ if(!groupArtifacts)groupArtifacts=createGroupArtifacts({classic:s,groups:requireGroups(),handoff:requireHandoff(),git,busy:id=>!!(busy.has(id)||r?.live?.has(id))});
+ return groupArtifacts;
+}
 function handoffProjection(roomId,turns){
  let links;try{links=requireHandoff().listForRoom(roomId)}catch{return turns.map(t=>({...t,targets:t.targets.map(x=>x.engine!=="ollama"&&x.state==="cli_pending"?{...x,handoff:{phase:"unknown",statusLabel:"Vínculo no verificable",taskId:null,engine:x.engine,model:x.model,sent:null}}:x)}))}
  return turns.map(t=>({...t,targets:t.targets.map(x=>{const h=links.find(z=>z.turnId===t.id&&z.agentId===x.agentId);return h?{...x,handoff:h}:x})}));
@@ -220,9 +253,19 @@ function groupTaskDeps(){
  const {pinWorkspaceRoot,assertWorkspaceRoot}=require("./core/local-tools.cjs");
  return {classic:s,groups:requireGroups(),workspaces:requireSkills(),pinRoot:pinWorkspaceRoot,assertRoot:assertWorkspaceRoot,clean};
 }
+function roomMutationBlocked(roomId){
+ if(browserPreflight||browserManager?.isActive()||nativeTeamConsent||r?.teamHasWork()||r?.teamHasLocalWork?.()||groupsCoordinator?.isActive()||groupsCoordinator?.hasPendingPreviews?.()||cliHandoff?.isActive()||cliHandoff?.hasPendingPreviews?.()||localOllama.current||localOllama.starting)return true;
+ if(roomId){
+  try{
+   const links=s.all("groupHandoff").filter(h=>h.roomId===roomId);
+   for(const h of links){const t=s.get("task",h.taskId);if(t&&["En curso","Preparando","En cola"].includes(t.status))return true;}
+  }catch{return true;}
+ }
+ return false;
+}
 async function groupHandle(op,x){
  const g=requireGroups();
- if((browserPreflight||browserManager?.isActive()||nativeTeamConsent||r?.teamHasWork()||r?.teamHasLocalWork?.()||groupsCoordinator?.isActive()||cliHandoff?.isActive()||localOllama.current||localOllama.starting)&&["groupsAgentCreate","groupsAgentUpdate","groupsRoomCreate"].includes(op))throw Error("Espera a que termine el trabajo de equipo antes de cambiar perfiles o salas");
+ if(roomMutationBlocked(x?.id)&&["groupsAgentCreate","groupsAgentUpdate","groupsRoomCreate","groupsRoomUpdate","groupsRoomDelete"].includes(op))throw Error("Espera a que termine el trabajo o la autorización pendiente antes de modificar perfiles o salas");
  switch(op){
  case "groupsTeamPolicy":argsOnly(x,[]);return teamPolicyRead();
  case "groupsTeamPolicySet":{
@@ -232,17 +275,113 @@ async function groupHandle(op,x){
   return teamPolicyRead();
  }
   case "groupsAgentsList":argsOnly(x,[]);return g.listAgents();
-  case "groupsAgentCreate":{argsOnly(x,["alias","label","color","engine","model","role","enabled","localConfig","cliConfig"]);const input={...x};if(input.localConfig===null)delete input.localConfig;if(input.cliConfig===null)delete input.cliConfig;await groupModelInput(input);if(browserPreflight||browserManager?.isActive()||nativeTeamConsent||r?.teamHasWork()||r?.teamHasLocalWork?.()||groupsCoordinator?.isActive()||cliHandoff?.isActive()||localOllama.current||localOllama.starting)throw Error("Espera a que termine el trabajo de equipo antes de cambiar perfiles.");return g.createAgent(input);}
+  case "groupsAgentCreate":{argsOnly(x,["alias","label","color","engine","model","role","enabled","localConfig","cliConfig"]);const input={...x};if(input.localConfig===null)delete input.localConfig;if(input.cliConfig===null)delete input.cliConfig;await groupModelInput(input);if(roomMutationBlocked())throw Error("Espera a que termine el trabajo de equipo antes de cambiar perfiles.");return g.createAgent(input,{createDirect:true});}
   case "groupsAgentUpdate":{
    argsOnly(x,["id","expectedRevision","patch"]);
    const prior=g.listAgents().find(a=>a.id===x.id);if(!prior)throw Error("Perfil desconocido");
-   argsOnly(x.patch,["alias","label","color","engine","model","role","enabled","localConfig","cliConfig"]);const prospective={...prior,...x.patch};if(prospective.localConfig===null)delete prospective.localConfig;if(prospective.cliConfig===null)delete prospective.cliConfig;await groupModelInput(prospective);if(browserPreflight||browserManager?.isActive()||nativeTeamConsent||r?.teamHasWork()||r?.teamHasLocalWork?.()||groupsCoordinator?.isActive()||cliHandoff?.isActive()||localOllama.current||localOllama.starting)throw Error("Espera a que termine el trabajo de equipo antes de cambiar perfiles.");
+   argsOnly(x.patch,["alias","label","color","engine","model","role","enabled","localConfig","cliConfig"]);const prospective={...prior,...x.patch};if(prospective.localConfig===null)delete prospective.localConfig;if(prospective.cliConfig===null)delete prospective.cliConfig;await groupModelInput(prospective);if(roomMutationBlocked())throw Error("Espera a que termine el trabajo de equipo antes de cambiar perfiles.");
    return g.updateAgent(x.id,x.expectedRevision,x.patch);
   }
   case "groupsRoomsList":argsOnly(x,[]);return g.listRooms();
   case "groupsRoomCreate":argsOnly(x,["title","workspaceId","participantIds"]);return g.createRoom(x);
+  case "groupsDirectOpen":argsOnly(x,["agentId"]);return g.ensureDirectRoom(x.agentId);
+  case "groupsRoomUpdate":{
+   argsOnly(x,["id","expectedRevision","patch"]);
+   argsOnly(x.patch,["title","participantIds","workspaceId","archived"]);
+   return g.updateRoom(x.id,x.expectedRevision,x.patch);
+  }
+  case "groupsRoomDelete":{
+   argsOnly(x,["id","expectedRevision"]);
+   const snap=g.readRoom(x.id);
+   if(snap.room.kind==="direct")throw Error("Los chats individuales no se eliminan; puedes archivarlos.");
+   if(!(await ask("¿Eliminar definitivamente este grupo?","Grupo: "+snap.room.title+"\nSe eliminará únicamente esta conversación grupal y su historial. No se borrarán perfiles, espacios de trabajo, archivos de proyecto ni otros chats.")))return false;
+   if(roomMutationBlocked(x.id))throw Error("La sala tiene actividad o autorización pendiente; no se eliminó.");
+   return g.deleteRoom(x.id,x.expectedRevision);
+  }
   case "groupsRoomRead":{argsOnly(x,["id"]);const room=g.readRoom(x.id);return {...room,turns:handoffProjection(room.room.id,room.turns),cachedCli:cachedCli()};}
-  case "groupsCatalog":argsOnly(x,[]);return {local:await localOllama.list().catch(()=>[]),cli:cachedCli()};
+  case "groupsWorkspaceLink":{
+   argsOnly(x,["roomId","expectedRevision"]);
+   if(roomMutationBlocked(x.roomId)||legacyOps.size||busy.size||r?.live?.size||localPreflight||quitting||s.all("task").some(q=>q.approved))throw Error("Espera a que termine el trabajo antes de vincular el espacio.");
+   const lease=Symbol("workspace-link"),epoch=cliEpoch;
+   nativeTeamConsent=lease;legacyOps.add(lease);
+   const active=()=>nativeTeamConsent===lease&&legacyOps.size===1&&legacyOps.has(lease)&&epoch===cliEpoch&&!quitting&&!browserPreflight&&!browserManager?.isActive()&&!localPreflight&&!localOllama.current&&!localOllama.starting&&!busy.size&&!r?.live?.size&&!r?.teamHasWork()&&!groupsCoordinator?.isActive()&&!cliHandoff?.isActive()&&!s.all("task").some(q=>q.approved);
+   try{return await require("./core/room-workspace-link.cjs").prepareRoomWorkspace({groups:g,workspaces:requireSkills(),classic:s,git,link,clean,active,confirm:q=>ask("¿Vincular este espacio de trabajo?",[q.name,q.root,q.initialize?"Se creará un repositorio Git local vacío y su primer commit, sin añadir archivos.":"Se vinculará el repositorio Git existente sin modificar su contenido.","Solo se prepara el espacio; no se enviarán tareas, no se conceden permisos a agentes, ni se contactará con proveedores."].join("\n"))},x);}
+   finally{legacyOps.delete(lease);if(nativeTeamConsent===lease)nativeTeamConsent=null;}
+  }
+
+  case "groupsArtifactsList":argsOnly(x,["roomId"]);return requireArtifacts().list(x.roomId);
+  case "groupsArtifactPreview":argsOnly(x,["roomId","id"]);return requireArtifacts().preview(x.roomId,x.id);
+  case "groupsArtifactSave":{
+    argsOnly(x,["roomId","id"]);const api=requireArtifacts(),initial=api.read(x.roomId,x.id);
+    const result=await dialog.showSaveDialog(win,{title:"Guardar entregable",defaultPath:initial.meta.name});
+    if(result.canceled||!result.filePath)return {saved:false};
+    const current=api.read(x.roomId,x.id);
+    fs.writeFileSync(result.filePath,current.bytes,{flag:"wx",mode:0o600});
+    return {saved:true};
+  }
+  case "groupsArtifactOpen":{
+    argsOnly(x,["roomId","id"]);const api=requireArtifacts(),initial=api.read(x.roomId,x.id);
+    const answer=await dialog.showMessageBox(win,{type:"question",title:"Abrir entregable",message:"¿Abrir "+initial.meta.name+"?",detail:"El archivo fue generado en una tarea de IA. Se abrirá una copia local con la aplicación del sistema; revisa su contenido antes de permitir acciones externas.",buttons:["Cancelar","Abrir"],defaultId:0,cancelId:0});
+    if(answer.response!==1)return {opened:false};
+    const current=api.read(x.roomId,x.id);
+    const root=ensureCanonicalDirectory(path.join(app.getPath("userData"),"group-artifact-open"));
+    const {pinWorkspaceRoot,assertWorkspaceRoot}=require("./core/local-tools.cjs"),pin=pinWorkspaceRoot(root);
+    const dir=fs.mkdtempSync(path.join(root,"open-"));assertWorkspaceRoot(root,pin);
+    const dest=path.join(dir,current.meta.name);fs.writeFileSync(dest,current.bytes,{flag:"wx",mode:0o600});
+    assertWorkspaceRoot(root,pin);
+    const error=await shell.openPath(dest);if(error)throw Error("No se pudo abrir el archivo con la aplicación del sistema.");
+    return {opened:true};
+  }
+  case "groupsQuickSetup": {
+    argsOnly(x, []);
+    const gs = requireGroups();
+    if (cachedLocal.status === "unknown" || !cachedLocal.models.length) {
+      await readLocalModels();
+    }
+    const existing = gs.listAgents();
+    const usedAliases = new Set(existing.map((a) => a.alias));
+    const uniqueAlias = (base) => {
+      let alias = base, n = 2;
+      while (usedAliases.has(alias)) alias = base + n++;
+      usedAliases.add(alias);
+      return alias;
+    };
+    const cli = cachedCli();
+    const created = [];
+    const addIfMissing = (engine, label, baseAlias, model, color, role) => {
+      if (existing.some((a) => a.engine === engine)) return;
+      const agent = gs.createAgent(
+        { label, alias: uniqueAlias(baseAlias), engine, model, color, role, enabled: true },
+        { createDirect: true },
+      );
+      created.push(agent);
+      existing.push(agent);
+    };
+    try {
+      if (onboarding.detectCommand("codex")) {
+        const m = cli.find((c) => c.engine === "codex")?.models?.[0] || null;
+        addIfMissing("codex", "Codex", "codex", m, "#407bff", "Asistente de código y tareas");
+      }
+    } catch {}
+    try {
+      if (onboarding.detectCommand("agy")) {
+        const m = cli.find((c) => c.engine === "agy")?.models?.[0] || null;
+        addIfMissing("agy", "Antigravity", "agy", m, "#956dff", "Asistente general y arquitectura");
+      }
+    } catch {}
+    if (cachedLocal.models.length > 0) {
+      const firstLocal = cachedLocal.models[0].name;
+      addIfMissing("ollama", firstLocal, "local", firstLocal, "#00b4b5", "Modelo local privado");
+    }
+    gs.ensureDirectRoomsForAll();
+    const rooms = gs.listRooms().filter((r) => r.kind === "direct" && !r.archivedAt);
+    return { created: created.length, firstRoomId: rooms[0]?.id || null };
+  }
+  case "groupsCatalog": {
+    argsOnly(x,[]);
+    const local=await readLocalModels();
+    return {local:local.models,localStatus:local.status,cli:cachedCli()};
+  }
  case "groupsCliModelInfo":{argsOnly(x,["engine","model"]);if(!["codex","agy"].includes(x.engine)||typeof x.model!=="string"||x.model.length>160)throw Error("Modelo CLI no válido");return cliCapabilityFor(x.engine,x.model); }
  case "groupsLocalModelInfo":{argsOnly(x,["model"]);if(typeof x.model!=="string"||x.model.length>160)throw Error("Modelo local no válido");if(localOllama.current||localOllama.starting||groupsCoordinator?.isActive())throw Error("Espera a que termine el turno local");const m=await localOllama.inspect(x.model);return {name:m.name,digest:m.digest,size:m.size,capabilities:m.capabilities,thinkingValues:m.thinkingValues};}
   case "groupsTurnPreview":argsOnly(x,["roomId","text","expectedRoomRevision","skillId","toolAgentId"]);return groupsCoordinator.previewTurn(x);
@@ -262,6 +401,7 @@ async function groupHandle(op,x){
  }
 }
 async function handle(op, x = {}, tracked = false) {
+  if (!x || typeof x !== "object" || Array.isArray(x)) x = {};
   if(!tracked&&legacyExclusive(op,x)){
     if(browserPreflight||browserManager?.isActive()||nativeTeamConsent||r?.teamHasWork()||groupsCoordinator?.isActive()||cliHandoff?.isActive())throw Error("Hay una autorización o ejecución de equipo en curso; espera o detén ese trabajo.");
     const lease=Symbol(op);legacyOps.add(lease);
@@ -285,6 +425,12 @@ async function handle(op, x = {}, tracked = false) {
   if (op === "skillsPreviewGitHub") {
     requireSkills(); const bundle=await fetchGithubBundle(x.url);
     return rememberPreview(await requireSkills().previewBundle(bundle));
+  }
+  if (op === "skillsPreviewGitHubTextOnly") {
+    argsOnly(x,["url"]);
+    requireSkills(); const bundle=await fetchGithubTextOnly(x.url);
+    const preview=await requireSkills().previewBundle({source:bundle.source,files:bundle.files});
+    return rememberPreview({...preview,skipped:bundle.skipped||[]});
   }
   if (op === "skillsInstall") {
     const entry=skillPreviews.get(x.previewId);
@@ -314,7 +460,20 @@ async function handle(op, x = {}, tracked = false) {
 
   if (op === "onboardingStatus") {
     argsOnly(x, []);
-    if (!onboardingPending) onboardingPending = onboarding.discover({local:localOllama}).finally(()=>{onboardingPending=undefined});
+    if (!onboardingPending) {
+      const trackedLocal = {
+        status: () => localOllama.status(),
+        list: async () => {
+          const list = await localOllama.list();
+          rememberLocal(list, "available");
+          return list;
+        },
+      };
+      onboardingPending = onboarding.discover({ local: trackedLocal }).then((res) => {
+        if (res?.ollama?.service === "unavailable") rememberLocal([], "unavailable");
+        return res;
+      }).finally(() => { onboardingPending = undefined; });
+    }
     return onboardingPending;
   }
   if (op === "onboardingCopy") {
@@ -322,9 +481,48 @@ async function handle(op, x = {}, tracked = false) {
     clipboard.writeText(onboarding.connectionCopy(x.id));
     return true;
   }
-  if (op === "localList") return localOllama.list();
+  if (op === "localList") {
+    try {
+      const list = await localOllama.list();
+      rememberLocal(list, "available");
+      return list;
+    } catch (err) {
+      rememberLocal([], "unavailable");
+      throw err;
+    }
+  }
   if (op === "localInspect") return localOllama.inspect(x.model);
   if (op === "browserStatus"){argsOnly(x,[]);return browserPublicStatus();}
+  if (op === "agentBrowserValidateLab"){argsOnly(x,[]);if(!agentBrowser)throw Error("Navegador no disponible");return agentBrowser.runLabValidation();}
+  if (op === "agentBrowserStart"){
+    argsOnly(x,["mode","agentId"]);
+    if(!agentBrowser)throw Error("Navegador no disponible");
+    const mode=x.mode==="lab"?"lab":"public";
+    let agent={id:"manual",label:"Control manual",alias:"",engine:"manual"};
+    if(typeof x.agentId==="string"&&x.agentId){
+      const found=groupsStore?.listAgents().find(a=>a.id===x.agentId&&a.enabled);
+      if(found)agent={id:found.id,label:found.label,alias:found.alias,engine:found.engine};
+    }
+    if(mode==="public"){
+      if(!(await ask("¿Iniciar navegador aislado para "+agent.label+"?","Se abrirá Chromium en un perfil temporal vacío (sin cookies, cuentas ni archivos personales del usuario). Bloquea red local/privada y no evade CAPTCHA.")))return false;
+    }
+    return agentBrowser.start({mode,agent});
+  }
+  if (op === "agentBrowserAction"){
+    argsOnly(x,["action","url","query","selector","text","direction"]);
+    if(!agentBrowser)throw Error("Navegador no disponible");
+    switch(x.action){
+      case "navigate": return agentBrowser.navigate({url:x.url});
+      case "search": return agentBrowser.search({query:x.query});
+      case "read": return agentBrowser.read();
+      case "click": return agentBrowser.click({selector:x.selector});
+      case "type": return agentBrowser.type({selector:x.selector,text:x.text});
+      case "scroll": return agentBrowser.scroll({direction:x.direction});
+      case "back": return agentBrowser.back();
+      default: throw Error("Acción de navegador no admitida");
+    }
+  }
+  if (op === "agentBrowserStop"){argsOnly(x,[]);if(!agentBrowser)throw Error("Navegador no disponible");return agentBrowser.stop();}
   if (op === "browserPreviewArchive"){
     argsOnly(x,[]);ensureBrowser();if(!browserIdleAvailable())throw Error("Hay otro trabajo activo; espera antes de preparar Obscura");
     const epoch=browserEpoch;browserPreflight=true;
@@ -356,7 +554,11 @@ async function handle(op, x = {}, tracked = false) {
   }
   if(op==="browserPoll"){argsOnly(x,["id"]);return ensureBrowser().poll(x);}
   if(op==="browserStop"){argsOnly(x,["id"]);return ensureBrowser().cancel(x);}
-  if (op === "localStatus") return localOllama.status();
+  if (op === "localStatus") {
+    const st = await localOllama.status();
+    if (!st.connected) rememberLocal([], "unavailable");
+    return st;
+  }
   if (op === "localStart") {
     if(localPreflight||localOllama.current||localOllama.starting)throw Error("Ya hay una generación o autorización en curso");
     localPreflight=true;
@@ -364,8 +566,10 @@ async function handle(op, x = {}, tracked = false) {
     const guard=()=>{if(!checkActive())throw Error("Preflight local cancelado")};
     try {
       guard();
-      const {skillId,workspaceId,...request}=x;
+      const {skillId,workspaceId,useBrowser,...request}=x;
       if(skillId!==undefined&&skillId!==null&&typeof skillId!=="string")throw Error("Selección de skill no válida");
+      if(useBrowser!==undefined&&typeof useBrowser!=="boolean")throw Error("Selección de navegador no válida");
+      if(useBrowser&&workspaceId)throw Error("Elige lectura del espacio o navegador web, no ambos a la vez.");
       if(Object.keys(request).some(k=>!["model","messages","options"].includes(k)))throw Error("Solicitud local no válida");
       const selected=skillId?await requireSkills().read(skillId):null;guard();
       const enriched=composeSelectedSkill(request.messages,selected);
@@ -379,7 +583,17 @@ async function handle(op, x = {}, tracked = false) {
       if(risk.level==="block")throw Error(risk.reason);
       if((risk.level==="warn"||ctx.level==="warn") && !(await ask("¿Generar con estos parámetros?",[risk.reason,ctx.reason,"Puedes elegir un modelo menor, cambiar el contexto o dividir los archivos."].filter(Boolean).join("\n"))))throw Error("Generación no autorizada");
       guard();
-      const toolSession=await prepareWorkspaceToolSession({workspaceId,selected,model,messages,store:workspaceId===undefined||workspaceId===null?undefined:requireSkills(),confirm:ask,checkActive,pinRoot:root=>require("./core/local-tools.cjs").pinWorkspaceRoot(root),createTools:(x)=>require("./core/local-tools.cjs").createWorkspaceTools(x)});
+      let toolSession;
+      if(useBrowser){
+        if(!agentBrowser)throw Error("Navegador no disponible");
+        if(!agentBrowser.status().publicEnabled)throw Error("Valida primero el laboratorio local del navegador (botón Navegador).");
+        if(!(await ask("¿Autorizar navegación web aislada para "+model.name+"?","El modelo local podrá buscar, abrir y leer páginas públicas en Chromium aislado (sin tus cookies ni archivos personales). Máximo 6 llamadas por turno.")))throw Error("Navegación no autorizada");
+        guard();
+        if(!agentBrowser.status().active)await agentBrowser.start({mode:"public",agent:{id:"local-"+model.name,label:model.name,alias:"local",engine:"ollama"}});
+        toolSession=createBrowserToolSession({browser:agentBrowser,checkActive});
+      }else{
+        toolSession=await prepareWorkspaceToolSession({workspaceId,selected,model,messages,store:workspaceId===undefined||workspaceId===null?undefined:requireSkills(),confirm:ask,checkActive,pinRoot:root=>require("./core/local-tools.cjs").pinWorkspaceRoot(root),createTools:(x)=>require("./core/local-tools.cjs").createWorkspaceTools(x)});
+      }
       guard();
       return await localOllama.start({...request,messages},toolSession);
     } finally {localPreflight=false;}
@@ -428,11 +642,29 @@ async function handle(op, x = {}, tracked = false) {
   if (op === "report") return report(s.db, x.days);
   if (op === "state") return snapshot();
   if (op === "firstRunComplete") return firstRun.completeFirstRun(s,x);
+  if (op === "setAutoApproveTools") {
+    argsOnly(x, ["enabled"]);
+    if (typeof x.enabled !== "boolean") throw Error("Valor inválido");
+    const next = { ...s.settings(), autoApproveTools: x.enabled };
+    s.set("config", "app", next);
+    return { autoApproveTools: x.enabled };
+  }
+  if (op === "setCliAuthorization") {
+    argsOnly(x, ["authorized"]);
+    if (typeof x.authorized !== "boolean") throw Error("Autorización inválida");
+    const next = { ...s.settings(), cliAuthorized: x.authorized };
+    s.set("config", "app", next);
+    if (x.authorized) {
+      void r.update(true).then(() => menu()).catch(() => {});
+      void readLocalModels();
+    }
+    return { cliAuthorized: x.authorized };
+  }
   if (op === "refresh") {
     argsOnly(x, ["id"]);
     if (x.id !== undefined && (typeof x.id !== "string" || !Object.hasOwn(providers, x.id))) throw Error("Proveedor no compatible");
     const label = x.id === "codex" ? "Codex" : x.id === "agy" ? "Antigravity" : "Codex y Antigravity";
-    if(!(await ask("¿Consultar el estado de "+label+"?","Consulta manual de versión, sesión, modelos y cuota. Puede contactar con el proveedor; no envía tareas, no inicia sesión y no cambia tu configuración.")))return false;
+    if(s.settings().cliAuthorized!==true && !(await ask("¿Consultar el estado de "+label+"?","Consulta manual de versión, sesión, modelos y cuota. Puede contactar con el proveedor; no envía tareas, no inicia sesión y no cambia tu configuración.")))return false;
     if (x.id !== undefined) await r.refresh(x.id, true);
     else await r.update(true);
     menu();
@@ -440,7 +672,19 @@ async function handle(op, x = {}, tracked = false) {
   }
   if (op === "stopAll") {stopLocal();return r.stopAll();}
   if (op === "config") {
+    argsOnly(x, ["max", "minutes", "timeout", "thresholds", "mode", "profile", "preferred", "theme", "cliAuthorized", "lavaBg", "animations", "sendOnEnter", "density", "quietNotifications", "autoApproveTools"]);
+    const prev = s.settings();
     const v = x.thresholds;
+    const profile = x.profile === undefined ? prev.profile : x.profile;
+    const preferred = x.preferred === undefined ? prev.preferred : x.preferred;
+    const theme = x.theme === undefined ? prev.theme : x.theme;
+    const cliAuthorized = x.cliAuthorized === undefined ? prev.cliAuthorized === true : x.cliAuthorized;
+    const lavaBg = x.lavaBg === undefined ? prev.lavaBg !== false : x.lavaBg;
+    const animations = x.animations === undefined ? prev.animations !== false : x.animations;
+    const sendOnEnter = x.sendOnEnter === undefined ? prev.sendOnEnter !== false : x.sendOnEnter;
+    const density = x.density === undefined ? (prev.density === "compact" ? "compact" : "comfortable") : x.density;
+    const quietNotifications = x.quietNotifications === undefined ? prev.quietNotifications !== false : x.quietNotifications;
+    const autoApproveTools = x.autoApproveTools === undefined ? prev.autoApproveTools === true : x.autoApproveTools;
     if (
       ![x.max, x.minutes, x.timeout].every(
         (n) => Number.isInteger(n) && n >= 1 && n <= 180,
@@ -451,11 +695,40 @@ async function handle(op, x = {}, tracked = false) {
       !v.every(
         (n, i) => Number.isInteger(n) && n > 0 && n < (v[i - 1] ?? 101),
       ) ||
-      !["Manual", "Semiautomático", "Automático"].includes(x.mode)
+      !["Manual", "Semiautomático", "Automático"].includes(x.mode) ||
+      typeof profile !== "string" ||
+      !profile.trim() ||
+      profile.length > 100 ||
+      !["codex", "agy"].includes(preferred) ||
+      !["light", "dark"].includes(theme) ||
+      typeof cliAuthorized !== "boolean" ||
+      typeof lavaBg !== "boolean" ||
+      typeof animations !== "boolean" ||
+      typeof sendOnEnter !== "boolean" ||
+      !["comfortable", "compact"].includes(density) ||
+      typeof quietNotifications !== "boolean" ||
+      typeof autoApproveTools !== "boolean"
     )
       throw Error("Revisa los intervalos y los umbrales descendentes");
-    s.log("", "Configuración", { note: x.mode });
-    return s.set("config", "app", x);
+    const next = {
+      max: x.max,
+      minutes: x.minutes,
+      timeout: x.timeout,
+      thresholds: [...v],
+      mode: x.mode,
+      profile,
+      preferred,
+      theme,
+      cliAuthorized,
+      lavaBg,
+      animations,
+      sendOnEnter,
+      density,
+      quietNotifications,
+      autoApproveTools,
+    };
+    s.log("", "Configuración", { note: next.mode });
+    return s.set("config", "app", next);
   }
   if (op === "link") {
     const result = await dialog.showOpenDialog(win, {
@@ -728,10 +1001,18 @@ if(selectedDir){
   isolated=requested;
 }else isolated=path.join(app.getPath("appData"),"AgentLazo 0.21 Beta");
 function ensureCanonicalDirectory(dir){
-  const resolved=path.resolve(dir),base=path.parse(resolved).root;let current=base;
+  let resolved=path.resolve(dir);
+  if(process.platform==="darwin"){
+    let probe=resolved;
+    const tail=[];
+    while(probe!==path.dirname(probe)&&!fs.existsSync(probe)){tail.unshift(path.basename(probe));probe=path.dirname(probe);}
+    if(fs.existsSync(probe)){try{resolved=path.join(fs.realpathSync.native(probe),...tail);}catch{}}
+  }
+  const base=path.parse(resolved).root;let current=base;
+  const samePath=(a,b)=>(process.platform==="win32"||process.platform==="darwin")?a.toLowerCase()===b.toLowerCase():a===b;
   for(const seg of resolved.slice(base.length).split(path.sep).filter(Boolean)){
     current=path.join(current,seg);let st;try{st=fs.lstatSync(current)}catch(e){if(e.code!=="ENOENT")throw e;fs.mkdirSync(current);st=fs.lstatSync(current)}
-    const actual=fs.realpathSync.native(current);if(!st.isDirectory()||st.isSymbolicLink()||(process.platform==="win32"?actual.toLowerCase()!==current.toLowerCase():actual!==current))throw Error("Perfil de preview no canónico");
+    const actual=fs.realpathSync.native(current);if(!st.isDirectory()||st.isSymbolicLink()||!samePath(actual,current))throw Error("Perfil de preview no canónico");
   }return resolved;
 }
 isolated=ensureCanonicalDirectory(isolated);
@@ -759,10 +1040,14 @@ else {
       const groupRoot=ensureCanonicalDirectory(path.join(app.getPath("userData"),"groups-v08"));
       const storeGroups=createGroupsStore({root:groupRoot,workspaceExists:id=>{try{requireSkills().workspacePath(id);return true}catch{return false}}});
       storeGroups.recoverInterrupted();
+      storeGroups.ensureDirectRoomsForAll();
+      agentBrowser=createAgentBrowser({confirmAction:async({title,detail})=>ask(title,detail)});
       const adapter=createGroupLocalAdapter({engine:localOllama,epoch:()=>groupEpoch,active:()=>groupsCoordinator?.isActive()===true});
-      groupsCoordinator=createGroupsCoordinator({store:storeGroups,workspaceStore:requireSkills(),pinRoot:pinWorkspaceRoot,assertRoot:assertWorkspaceRoot,inspectModel:name=>localOllama.inspect(name),verifyCliConfig:verifyGroupCliConfig,available:groupAvailable,localAdapter:adapter,confirmNative:async preview=>{
+      const cliAdapter=createGroupCliChatAdapter({askCodex,askAgy});
+      groupsCoordinator=createGroupsCoordinator({store:storeGroups,workspaceStore:requireSkills(),pinRoot:pinWorkspaceRoot,assertRoot:assertWorkspaceRoot,inspectModel:name=>localOllama.inspect(name),verifyCliConfig:verifyGroupCliConfig,available:groupAvailable,localAdapter:adapter,cliAdapter,getTeamMode:()=>r?.teamState?.()?.mode||'serial',confirmNative:async preview=>{
+        if(s.settings().autoApproveTools===true || s.settings().cliAuthorized===true)return true;
         const epoch=groupEpoch;
-        const recipients=preview.recipients.map(a=>[a.label||a.alias,a.engine,a.model||"modelo no seleccionado",a.engine==="ollama"?"respuesta local":"tarjeta pendiente · NO enviado"].join(" · ")).join("\n");
+        const recipients=preview.recipients.map(a=>[a.label||a.alias,a.engine,a.model||"modelo no seleccionado",a.engine==="ollama"?"respuesta local":a.delivery==="cli_direct"?"chat directo CLI":"tarjeta pendiente · NO enviado"].join(" · ")).join("\n");
         const ref=preview.skillReference;
         const skillPart=ref?"Skill elegida SOLO para destinatarios Ollama locales: "+ref.name+" · "+ref.digest+"\nReferencia no confiable; no concede herramientas ni permisos.\n"+ref.instructions:"Sin skill seleccionada.";
         const scope=preview.toolScope;
@@ -770,7 +1055,7 @@ else {
         if(scope&&!readAgent)throw Error("Destinatario de lectura no verificado");
         const toolPart=scope?"Herramientas de lectura autorizadas SOLO para "+readAgent.label+" (@"+readAgent.alias+") · "+readAgent.model+"\nEspacio gestionado: "+scope.workspaceName+"\nFunciones: "+scope.toolNames.join(", ")+"\nMáximo "+scope.maxCalls+" operaciones y "+scope.maxBytes+" bytes de resultados, solo dentro del espacio. Sin escritura, shell, red, ejecución CLI ni permisos adicionales. Los resultados son datos no confiables; no se reenvían automáticamente a otros agentes aunque el modelo puede citarlos en su respuesta.":"Sin herramientas ni acceso a archivos.";
         const settingsPart=preview.recipients.filter(a=>a.engine==="ollama").map(a=>a.localExecution?"Parámetros autorizados de "+a.label+" ("+a.model+")\nDigest: "+a.localExecution.modelDigest+"\n"+JSON.stringify(a.localExecution.options):"Parámetros de grupo predeterminados para "+a.label).join("\n\n");
-        const cliPart=preview.recipients.filter(a=>a.engine!=="ollama").map(a=>a.label+" ("+a.engine+") · "+(a.model||"modelo predeterminado") + " · razonamiento: "+(a.cliConfig?.effort||"predeterminado del proveedor")+" (borrador futuro, no enviado)").join("\n");
+        const cliPart=preview.recipients.filter(a=>a.engine!=="ollama").map(a=>a.label+" ("+a.engine+") · "+(a.model||"modelo predeterminado") + " · razonamiento: "+(a.cliConfig?.effort||"predeterminado del proveedor")+(a.delivery==="cli_direct"?" (chat directo)":" (borrador futuro, no enviado)")).join("\n");
         const detail=[preview.text,"Destinatarios fijados:\n"+recipients,skillPart,toolPart,settingsPart,cliPart,"Contexto compartido: revisado en la vista previa de la sala. Sin adjuntos, edición ni llamadas a CLI externas."].join("\n\n");
         const accepted=await ask("¿Enviar este mensaje al equipo?",detail);
         return accepted&&epoch===groupEpoch;
@@ -850,6 +1135,8 @@ else {
     win.webContents.on("did-start-loading", () => stopLocal());
     win.webContents.on("render-process-gone", () => stopLocal());
     win.loadFile(page);
+    void readLocalModels();
+    if(s.settings().cliAuthorized===true){void r.update(true).then(()=>menu()).catch(()=>{});}
     win.on("close", (e) => {
       stopLocal();
       if (!quitting && tray) {
@@ -873,11 +1160,23 @@ else {
     // Preview has no automatic CLI activity. User can explicitly authorize a refresh.
     startupTrace("window-ready");
   }).catch(error=>{startupTrace("error:"+String(error?.message||error).slice(0,500));console.error("AgentLazo preview no pudo iniciar");app.quit();});
+  let quitStartedAt = 0;
+  const QUIT_DEADLINE_MS = 5000;
+  app.on("will-quit", () => {
+    try { s?.db?.close(); } catch {}
+  });
   app.on("before-quit", (e) => {
     stopLocal();quitting = true;
+    if (!quitStartedAt) quitStartedAt = Date.now();
     if (r?.live.size||browserPreflight||browserManager?.isActive()||nativeTeamConsent||groupsCoordinator?.isActive()||cliHandoff?.isActive()||localOllama.current||localOllama.starting) {
+      r?.stopAll();
+      if (Date.now() - quitStartedAt >= QUIT_DEADLINE_MS) {
+        startupTrace("quit-deadline-expired");
+        try { s?.db?.close(); } catch {}
+        app.exit(0);
+        return;
+      }
       e.preventDefault();
-      r.stopAll();
       if(!browserQuitTimer)browserQuitTimer=setTimeout(()=>{browserQuitTimer=null;app.quit()},500);
     } else r?.stopAll();
   });

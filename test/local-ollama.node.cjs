@@ -314,3 +314,36 @@ test('engine rejects broader trusted text options and releases preflight, legacy
  const id=await engine.start(raw,undefined,model.digest,()=>true);assert.equal((await settle(engine,id)).status,'complete');assert.equal(posts,1);assert.equal(metadata,3);
  const legacy=await engine.start({...raw,options:{temperature:.2,num_ctx:65536,num_predict:2049,keep_alive:'5m'}});assert.equal((await settle(engine,legacy)).status,'complete');assert.equal(posts,2);assert.equal(metadata,5);
 });
+test('pre-increment STOPPED or BUDGET refusal classifies as tool_execution',async()=>{
+ for(const code of ['STOPPED','BUDGET']){
+  let calls=0,bytes=0;
+  const tool={definitions:toolDefs,counts:()=>({calls,bytes,reservedBytes:calls*2048}),execute:async(name)=>({result:{untrusted:true,ok:false,code},receipt:{tool:name,ok:false,call:calls,bytes:0}})};
+  const a=new LocalOllama({request:requestTools,stream:async()=>ndjson(body([call()]))});
+  const j=await settle(a,await a.start(rawTool,tool));
+  assert.equal(j.status,'error');
+  assert.equal(j.diagnosticCode,'tool_execution');
+ }
+});
+test('list and status handle null models slice, sha256 digests, and embedding-only models',async()=>{
+ const {resolveLoopbackEndpoints}=require('../core/local-ollama.cjs');
+ const sha='a'.repeat(64);
+ const nullApi=new LocalOllama({request:async(_,r)=>r==='/api/version'?{version:'0.40.26'}:{models:null}});
+ assert.deepEqual(await nullApi.list(),[]);
+ const st=await nullApi.status();
+ assert.equal(st.connected,true);
+ assert.deepEqual(st.loaded,[]);
+ const mixed=new LocalOllama({request:async()=>({models:[
+  {name:'embed:latest',size:1024*1024*10,digest:'sha256:'+sha,capabilities:['embedding']},
+  {name:'legacy:7b',size:1024*1024*10,digest:'sha256:'+sha},
+  {name:'chat:7b',size:1024*1024*10,digest:sha,capabilities:['completion','tools']}
+ ]})});
+ const got=await mixed.list();
+ assert.deepEqual(got.map(m=>m.name),['legacy:7b','chat:7b']);
+ assert.ok(got.every(m=>m.digest===sha));
+ assert.equal(localModel({name:'legacy:7b',size:1024*1024*10,digest:'sha256:'+sha},show),true);
+ assert.deepEqual(resolveLoopbackEndpoints({OLLAMA_HOST:'http://127.0.0.1:11435'})[0],{hostname:'127.0.0.1',port:11435});
+ assert.deepEqual(resolveLoopbackEndpoints({OLLAMA_HOST:'http://[::1]:11435'})[0],{hostname:'::1',port:11435});
+ assert.deepEqual(resolveLoopbackEndpoints({OLLAMA_HOST:'localhost:11436'}).slice(0,2),[{hostname:'127.0.0.1',port:11436},{hostname:'::1',port:11436}]);
+ assert.deepEqual(resolveLoopbackEndpoints({OLLAMA_HOST:'http://192.168.1.50:11434'}),[{hostname:'127.0.0.1',port:11434},{hostname:'::1',port:11434}]);
+ assert.deepEqual(resolveLoopbackEndpoints({OLLAMA_HOST:'https://evil.example'}),[{hostname:'127.0.0.1',port:11434},{hostname:'::1',port:11434}]);
+});

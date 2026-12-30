@@ -26,9 +26,16 @@ function detectCommand(id,{platform=process.platform,resolve=resolveCommand,envi
       ? isExecutable(path.join(local,'Programs','Ollama','ollama.exe')) : false;
   }
   const pathValue = Object.entries(environment).find(([key])=>/^path$/i.test(key))?.[1];
-  return typeof pathValue==='string' && pathValue.split(path.delimiter)
+  const inPath = typeof pathValue==='string' && pathValue.split(path.delimiter)
     .filter(dir=>path.isAbsolute(dir))
     .some(dir=>isExecutable(path.join(dir,id)));
+  if (inPath) return true;
+  if (platform === 'darwin') {
+    if (id === 'ollama' && isExecutable('/Applications/Ollama.app/Contents/Resources/ollama')) return true;
+    const result = resolve(id,[],environment);
+    return typeof result?.file === 'string' && path.isAbsolute(result.file) && isExecutable(result.file);
+  }
+  return false;
 }
 function connectionCopy(id) {
   if (typeof id !== 'string' || !Object.hasOwn(copyCommands,id)) throw Error('Comando de acceso no disponible');

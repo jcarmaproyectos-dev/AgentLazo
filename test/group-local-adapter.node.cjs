@@ -131,3 +131,12 @@ test('eligible local job cannot reuse replaced current object or unverified load
 test('terminal/draining observation cannot re-admit the same owned job',async()=>{
  let reads=0;const x=f({status:async()=>({connected:true,ram:{free:9*2**30},loaded:++reads<=2?[]:[{name:model}]}),poll:()=>({id:'id',status:'running',content:'',metrics:null})});const id=await x.adapter.start(input),current={id,status:'running'};x.engine.current=current;await x.adapter.poll(id);assert.equal(x.adapter.hybridReady(id),true);x.engine.current=null;assert.equal(x.adapter.hybridState(id),'draining');x.engine.current=current;await x.adapter.poll(id);assert.equal(x.adapter.hybridReady(id),false);assert.equal(x.adapter.hybridState(id),'draining');
 });
+test('sanitized truncates multi-byte UTF-8 on code-point boundary and normalizes CRLF',async()=>{
+ const huge='a'.repeat(16383)+'ñ'+ 'z'.repeat(100);
+ const x=f({poll:()=>({id:'id',status:'complete',content:huge,truncated:false,metrics:{doneReason:'stop'}})});
+ const id=await x.adapter.start(input);const j=await x.adapter.poll(id);
+ assert.equal(j.truncated,true);assert.ok(Buffer.byteLength(j.content,'utf8')<=16384);assert.equal(j.content.includes('\uFFFD'),false);
+ const y=f({poll:()=>({id:'id',status:'complete',content:'linea1\r\nlinea2',truncated:false,metrics:{doneReason:'stop'}})});
+ const id2=await y.adapter.start(input);const j2=await y.adapter.poll(id2);
+ assert.equal(j2.content,'linea1\nlinea2');assert.equal(j2.truncated,false);
+});

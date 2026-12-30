@@ -1,3 +1,4 @@
+const revealOrbit=require("./orbit-helper.cjs");
 // Exercise the built renderer through its actual initial entry point; all IPC is synthetic.
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),http=require("node:http");
 const {chromium}=require("playwright");
@@ -68,7 +69,7 @@ const safeCalls=new Set(["state","groupsAgentsList","groupsRoomsList","groupsTea
           const rect=await splash.boundingBox(); assert.ok(rect&&rect.x===0&&rect.y===0&&rect.width===990&&rect.height===540);
           if(options.skip==="click")await skip.click();
           else if(options.skip==="escape")await page.keyboard.press("Escape");
-          else if(options.skip==="focus")await nav.getByRole("button",{name:"Panel",exact:true}).focus();
+          else if(options.skip==="focus")await nav.locator("#orbit-hub").focus();
           else if(options.skip==="motion")await page.emulateMedia({reducedMotion:"reduce"});
           else {
             const start=Date.now();
@@ -82,8 +83,8 @@ const safeCalls=new Set(["state","groupsAgentsList","groupsRoomsList","groupsTea
           assert.equal(gifRequests.length,1,"only the supplied local media is loaded once");
         }
         // Confirm the user can navigate and returning to Studio never replays launch.
-        await nav.getByRole("button",{name:"Panel",exact:true}).click();
-        await page.getByRole("button",{name:"Equipo",exact:true}).click();
+        await (await revealOrbit(page,"Agentes")).click();
+        await (await revealOrbit(page,"Inicio")).click();
         await nav.waitFor();
         assert.equal(await splash.count(),0);
         if(label.startsWith("normal")){

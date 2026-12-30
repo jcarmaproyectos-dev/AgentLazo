@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 type Tool = "git"|"codex"|"agy"|"ollama"|"claude";
 type Status = {at:number;commands:Record<Tool,boolean|null>;ollama:{service:"available"|"unavailable";version:string|null;localModels:number|null}};
 type Actions = {call:(op:string,x?:Record<string,unknown>)=>Promise<any>;act:(op:string,x?:Record<string,any>,success?:string)=>Promise<any>;go:(page:number)=>void};
@@ -36,39 +36,46 @@ export function OnboardingPanel({call,act,go}:Actions) {
   const [claudeFound,setClaudeFound]=useState<boolean|null>(null);
   const [claudeBusy,setClaudeBusy]=useState<"detect"|"session"|"copy"|null>(null);
   const claudeLock=useRef(false);
+  const alive=useRef(true);
+  useEffect(()=>()=>{alive.current=false;},[]);
   async function inspectClaude(op:"claudeDetect"|"claudeSession") {
     if(claudeLock.current||state==="checking"||(op==="claudeSession"&&claudeFound!==true))return;
     claudeLock.current=true;setClaudeBusy(op==="claudeDetect"?"detect":"session");
     try {
       const current=checkedClaude(await call(op,{}),op);
+      if(!alive.current)return;
       setClaudeView(current==="unknown"&&op==="claudeDetect"?"detect_unknown":current);
       if(["detected","authenticated","not_authenticated"].includes(current))setClaudeFound(true);
       else if(current==="not_found")setClaudeFound(false);
       else if(current==="unsupported"||op==="claudeDetect")setClaudeFound(null);
     } catch {
+      if(!alive.current)return;
       setClaudeView(op==="claudeDetect"?"detect_unknown":"unknown");
       if(op==="claudeDetect")setClaudeFound(null);
-    } finally {claudeLock.current=false;setClaudeBusy(null);}
+    } finally {claudeLock.current=false;if(alive.current)setClaudeBusy(null);}
   }
   async function copyClaudeLogin() {
     if(claudeLock.current||state==="checking")return;
     claudeLock.current=true;setClaudeBusy("copy");
     try {
       await act("onboardingCopy",{id:"claude"},"Comando copiado. Pégalo en tu terminal.");
-      if(claudeFound===true)setClaudeView("detected");
-    } finally {claudeLock.current=false;setClaudeBusy(null);}
+      if(alive.current&&claudeFound===true)setClaudeView("detected");
+    } finally {claudeLock.current=false;if(alive.current)setClaudeBusy(null);}
   }
   async function check() {
     if(claudeLock.current)return;
+    claudeLock.current=true;
     setState("checking");
     try {
       const current:Status=await call("onboardingStatus",{});
       if(!current||!current.commands||!current.ollama||!Number.isFinite(current.at))throw Error();
+      if(!alive.current)return;
       setStatus(current);setState("idle");
       const found=current.commands.claude;
       setClaudeFound(found===true?true:found===false?false:null);
       setClaudeView(found===true?"detected":found===false?"not_found":"idle");
-    } catch {setStatus(null);setState("error");setClaudeFound(null);setClaudeView("idle");}
+    } catch {if(alive.current){setStatus(null);setState("error");setClaudeFound(null);setClaudeView("idle");}}
+    finally {claudeLock.current=false;}
   }
   return <section aria-label="Asistente de conexión">
     <h3>Empieza a trabajar con tus IA</h3>
@@ -91,7 +98,7 @@ export function OnboardingPanel({call,act,go}:Actions) {
         {(id==="codex"||id==="agy")&&<p>Tras instalar la CLI, abre una Terminal o PowerShell propia, inicia sesión con tu suscripción y vuelve a comprobar sesión y cuota en su ficha de abajo.</p>}
         {id==="ollama"&&<>
           <p>Usa modelos descargados en este equipo. AgentLazo no descarga pesos ni arranca Ollama automáticamente.</p>
-          <p role="status">{status?.ollama.service==="available"?"Servicio local responde · "+status.ollama.version+" · "+(status.ollama.localModels===null?"Inventario sin comprobar":status.ollama.localModels+" modelos locales candidatos"):status?"Servicio local no disponible en 127.0.0.1:11434":"Servicio local sin comprobar"}</p>
+          <p role="status">{status?.ollama.service==="available"?"Servicio local responde · "+(status.ollama.version||"versión desconocida")+" · "+(status.ollama.localModels===null?"Inventario sin comprobar":status.ollama.localModels+" modelos locales candidatos"):status?"Servicio local no disponible en 127.0.0.1:11434":"Servicio local sin comprobar"}</p>
           {status?.ollama.service==="available"&&status.ollama.localModels===0&&<small>Elige e instala un modelo local desde Ollama, según la RAM disponible. No se descargará desde AgentLazo.</small>}
           {status?.ollama.service!=="available"&&<small>Abre Ollama desde sus aplicaciones; si no está arrancado, puedes iniciar el servidor en tu terminal con <code>ollama serve</code>.</small>}
         </>}

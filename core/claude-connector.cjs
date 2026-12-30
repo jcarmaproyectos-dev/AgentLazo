@@ -44,7 +44,7 @@ function resolveClaude({environment=process.env,platform=process.platform,home=o
  let canonicalHome;try{canonicalHome=fs.realpathSync.native(home);}catch{return {status:'unknown'};}
  const bin=path.join(canonicalHome,'.local','bin'),versions=path.join(canonicalHome,'.local','share','claude','versions');
  const name=platform==='win32'?'claude.exe':'claude';
- const dirs=(value(environment,'PATH')||'').split(path.delimiter).filter(localAbsolute).map(p=>path.resolve(p));
+ const dirs=(value(environment,'PATH')||'').split(path.delimiter).map(p=>p.trim().replace(/^"|"$/g,'')).filter(localAbsolute).map(p=>path.resolve(p));
  const allowed=[bin,...(platform==='win32'?[]:fixedSystemDirs(environment))];
  // The official user installer is discoverable even when PATH has not been refreshed.
  // PATH candidates outside these fixed locations can be noticed but never executed.

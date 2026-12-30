@@ -62,7 +62,7 @@ function textResult(result){
 function createObscuraMcpDriver({runtime,sessionDir,checkActive,spawnImpl=spawn,freeRam=()=>os.freemem(),clock=Date.now}={}){
  let started=false,stopped=false,terminal=false,child=null,closedObserved=false,closeCode=null,closeSignal=null,closeResolve;
  const closePromise=new Promise(r=>closeResolve=r);
- let pending=null,buffer=Buffer.alloc(0),wire=0,stderr=0,fault=false,stdinEnded=false,killed=false,beginAt=0,monitor=null,timeout=null,shutdownPromise=null;
+ let pending=null,chunks=[],buffered=0,wire=0,stderr=0,fault=false,stdinEnded=false,killed=false,beginAt=0,monitor=null,timeout=null,shutdownPromise=null;
  function closed(){return closedObserved||terminal&&!child;}
  function markNoProcess(){terminal=true;closeResolve();}
  function rejectPending(){if(pending){const p=pending;pending=null;clearTimeout(p.timer);p.reject(safeError());}}
@@ -78,21 +78,24 @@ function createObscuraMcpDriver({runtime,sessionDir,checkActive,spawnImpl=spawn,
  function receive(chunk){
   if(fault||stopped||closedObserved)return;
   try{
-   guard();const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);wire+=b.length;if(wire>MAX_WIRE||buffer.length+b.length>MAX_LINE)fail();buffer=Buffer.concat([buffer,b]);
-   let i;while((i=buffer.indexOf(10))>=0){const line=buffer.subarray(0,i);buffer=buffer.subarray(i+1);if(!pending||!line.length||line.length>MAX_LINE)fail();
+   guard();const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);wire+=b.length;if(wire>MAX_WIRE||buffered+b.length>MAX_LINE)fail();chunks.push(b);buffered+=b.length;
+   if(!b.includes(10))return;
+   let buf=chunks.length===1?chunks[0]:Buffer.concat(chunks,buffered);
+   let i;while((i=buf.indexOf(10))>=0){const line=buf.subarray(0,i);buf=buf.subarray(i+1);if(!pending||!line.length||line.length>MAX_LINE)fail();
     const r=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(line));if(!exact(r,['jsonrpc','id','result'])||r.jsonrpc!=='2.0'||r.id!==pending.id)fail();
     const p=pending;pending=null;clearTimeout(p.timer);p.resolve(r.result);
    }
+   chunks=buf.length?[buf]:[];buffered=buf.length;
   }catch{abort();}
  }
  function rpc(id,method,params){
-  guard();if(!child||closedObserved||stdinEnded||pending||buffer.length||!Number.isInteger(id)||id<1||id>5)fail();
+  guard();if(!child||closedObserved||stdinEnded||pending||buffered||!Number.isInteger(id)||id<1||id>5)fail();
   return new Promise((resolve,reject)=>{
    const timer=setTimeout(()=>abort(),RPC_MS);pending={id,resolve,reject,timer};
    try{child.stdin.write(JSON.stringify({jsonrpc:'2.0',id,method,params})+'\n',e=>{if(e)abort();});}catch{abort();}
   });
  }
- function notifyInitialized(){guard();if(!child||closedObserved||pending||buffer.length||stdinEnded)fail();try{child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n',e=>{if(e)abort();});}catch{abort();fail();}}
+ function notifyInitialized(){guard();if(!child||closedObserved||pending||buffered||stdinEnded)fail();try{child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n',e=>{if(e)abort();});}catch{abort();fail();}}
  const call=(id,name,args)=>rpc(id,'tools/call',{name,arguments:args});
  async function start(onProgress=()=>{}){
   if(started||stopped||terminal)fail();started=true;
@@ -104,8 +107,8 @@ function createObscuraMcpDriver({runtime,sessionDir,checkActive,spawnImpl=spawn,
    const env=safeEnvironment(sessionDir,path.dirname(exe));onProgress('starting');guard();
    if(assertCurrent()!==true||assertWorkspaceRoot(sessionDir,sessionPin)!==true||fs.readdirSync(sessionDir).length!==0||runtime.exePath!==exe||runtime.runtimeRoot!==root||runtime.manifestDigest!==manifestDigest||runtime.assertCurrent!==assertCurrent)fail();guard();
    child=spawnImpl(exe,['mcp'],{cwd:sessionDir,env,shell:false,windowsHide:true,stdio:['pipe','pipe','pipe']});
-   child.once('close',(code,signal)=>{closedObserved=true;closeCode=code;closeSignal=signal;terminal=true;if(pending||buffer.length)abort();closeResolve();});
-   child.on('error',abort);child.stdout.on('data',receive);child.stdout.on('error',abort);child.stdin.on('error',abort);child.stderr.on('error',abort);child.stderr.on('data',c=>{stderr+=Buffer.byteLength(c);if(stderr>MAX_STDERR)abort();});
+   child.once('close',(code,signal)=>{closedObserved=true;closeCode=code;closeSignal=signal;terminal=true;if(pending||buffered)abort();closeResolve();});
+   child.on('error',()=>{if(child&&child.pid===undefined&&!closedObserved){closedObserved=true;terminal=true;closeResolve();}abort();});child.stdout.on('data',receive);child.stdout.on('error',abort);child.stdin.on('error',abort);child.stderr.on('error',abort);child.stderr.on('data',c=>{stderr+=Buffer.byteLength(c);if(stderr>MAX_STDERR)abort();});
    monitor=setInterval(()=>{try{guard();}catch{abort();}},250);timeout=setTimeout(abort,DEADLINE);
    const init=await rpc(1,'initialize',{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'AgentLazo-fixture',version:'0.17'}});guard();
    if(!exact(init,['protocolVersion','capabilities','serverInfo'])||init.protocolVersion!=='2024-11-05'||!exact(init.capabilities,['tools'])||!obj(init.capabilities.tools)||!exact(init.serverInfo,['name','version'])||init.serverInfo.name!=='obscura-mcp'||!['0.3.0','v0.3.0'].includes(init.serverInfo.version))fail();
@@ -115,7 +118,7 @@ function createObscuraMcpDriver({runtime,sessionDir,checkActive,spawnImpl=spawn,
    const screenshot=screenshotResult(await call(4,'browser_screenshot',{width:800,height:450}));guard();onProgress('screenshot');
    textResult(await call(5,'browser_close',{}));guard();onProgress('closing');guard();endInput();
    if(!await waitClosed(CLOSE_MS)){await shutdown();fail();}
-   guard();if(!closedObserved||closeCode!==0||closeSignal!==null||buffer.length||pending)fail();onProgress('closed');
+   guard();if(!closedObserved||closeCode!==0||closeSignal!==null||buffered||pending)fail();onProgress('closed');
    // Only the checked marker is projected, not arbitrary provider text/URLs.
    return {text:MARKER,screenshot,closed:true};
   }catch{if(child)await shutdown();else markNoProcess();throw safeError();}

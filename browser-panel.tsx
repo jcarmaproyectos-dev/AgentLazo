@@ -63,12 +63,40 @@ type Session = {
   text?: string;
   screenshot?: Screenshot;
 };
+type AgentBrowserAction = {
+  at: number;
+  kind: string;
+  detail: string;
+  ok: boolean;
+};
+type AgentBrowserStatus = {
+  engine: string;
+  available: boolean;
+  executableName: string | null;
+  license: string;
+  labValidated: boolean;
+  publicEnabled: boolean;
+  labSummary?: { checkedAt: number; passed: boolean; checks: Record<string, boolean> } | null;
+  active: boolean;
+  status: string;
+  mode: "lab" | "public" | null;
+  agent: { id: string; label: string; alias?: string; engine: string } | null;
+  url: string;
+  title: string;
+  captchaDetected: boolean;
+  actions: AgentBrowserAction[];
+  text: string;
+  links: { text: string; href: string }[];
+  screenshot: Screenshot | null;
+  error: string;
+};
 type Status = {
   runtime: Runtime;
   session: Session | null;
   available: boolean;
   platformSupported: boolean;
   fixtureAvailable: boolean;
+  agentBrowser?: AgentBrowserStatus | null;
 };
 const own = (x: object, k: string) =>
   Object.prototype.hasOwnProperty.call(x, k);
@@ -208,6 +236,7 @@ export function BrowserPanel({
   const ref = useRef<HTMLDialogElement>(null),
     alive = useRef(false),
     lock = useRef(false),
+    pollLock = useRef(false),
     serial = useRef(0);
   const [runtime, setRuntime] = useState<Runtime>(),
     [session, setSession] = useState<Session | null>(null),
@@ -217,7 +246,13 @@ export function BrowserPanel({
     [preview, setPreview] = useState<ArchivePreview>(),
     [busy, setBusy] = useState(""),
     [notice, setNotice] = useState(""),
-    [pollError, setPollError] = useState(false);
+    [pollError, setPollError] = useState(false),
+    [agentBrowser, setAgentBrowser] = useState<AgentBrowserStatus | null>(null),
+    [panelTab, setPanelTab] = useState<"chromium" | "obscura">("chromium"),
+    [urlInput, setUrlInput] = useState("https://example.com"),
+    [searchInput, setSearchInput] = useState(""),
+    [selectorInput, setSelectorInput] = useState(""),
+    [typeInput, setTypeInput] = useState("");
   const ownSession =
     !!session && session.roomId === roomId && session.agentId === agentId;
   const sessionId = session?.id;
@@ -259,6 +294,7 @@ export function BrowserPanel({
     setPlatformSupported(x.platformSupported);
     setFixtureAvailable(x.fixtureAvailable);
     setSession(x.session);
+    setAgentBrowser(x.agentBrowser ?? null);
     setPollError(false);
     return true;
   }
@@ -288,19 +324,20 @@ export function BrowserPanel({
   }
   useEffect(() => {
     alive.current = true;
-    ref.current?.showModal();
+    if (ref.current && !ref.current.open) ref.current.showModal();
     void refresh();
     return () => {
       alive.current = false;
       serial.current++;
+      if (ref.current?.open) ref.current.close();
     };
   }, []);
   useEffect(() => {
     if (!session?.active || !sessionId || pollError) return;
     let stopped = false;
     const timer = window.setInterval(async () => {
-      if (stopped || lock.current) return;
-      lock.current = true;
+      if (stopped || lock.current || pollLock.current) return;
+      pollLock.current = true;
       const ticket = serial.current;
       try {
         const x = await ipc("browserPoll", { id: sessionId });
@@ -350,7 +387,7 @@ export function BrowserPanel({
           setNotice("Lectura de sesión no verificable. Actualiza manualmente.");
         }
       } finally {
-        lock.current = false;
+        pollLock.current = false;
       }
     }, 850);
     return () => {
@@ -487,11 +524,39 @@ export function BrowserPanel({
       onClose();
     }
   }
+  async function runAgentBrowser(op: string, payload: Record<string, unknown> = {}, okMsg?: string) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(op);
+    setNotice("");
+    try {
+      const res = await ipc(op, payload);
+      if (!alive.current) return;
+      if (res === false) {
+        setNotice("Operación cancelada por el usuario.");
+        return;
+      }
+      if (res && typeof res === "object" && "engine" in res) {
+        setAgentBrowser(res as AgentBrowserStatus);
+      } else {
+        const st = await ipc("browserStatus");
+        if (alive.current && validStatus(st)) apply(st);
+      }
+      if (okMsg) setNotice(okMsg);
+    } catch (err) {
+      if (alive.current) setNotice(String(err).split("Error: ").pop() || "No se pudo completar la acción.");
+    } finally {
+      lock.current = false;
+      if (alive.current) setBusy("");
+    }
+  }
+  const hasAgentBrowser = !!agentBrowser;
+  const showingChromium = hasAgentBrowser && panelTab === "chromium";
   return (
     <dialog
       ref={ref}
       className="browser-panel"
-      aria-label="Navegador Obscura"
+      aria-label={showingChromium ? "Navegador integrado de agentes" : "Navegador Obscura"}
       onCancel={(e) => {
         e.preventDefault();
         close();
@@ -502,13 +567,215 @@ export function BrowserPanel({
           <Globe size={22} />
         </div>
         <div>
-          <h2>Navegador Obscura</h2>
-          <p>Complemento opcional · Laboratorio local</p>
+          <h2>{showingChromium ? "Navegador de agentes" : "Navegador Obscura"}</h2>
+          <p>
+            {showingChromium
+              ? "Chromium + Playwright · Local y gratuito · Sesión aislada"
+              : "Complemento opcional · Laboratorio local"}
+          </p>
         </div>
         <button aria-label="Cerrar navegador" disabled={!!busy} onClick={close}>
           <X size={18} />
         </button>
       </header>
+      {hasAgentBrowser && (
+        <div className="browser-tabs" role="tablist" aria-label="Motor de navegador">
+          <button
+            role="tab"
+            aria-selected={panelTab === "chromium"}
+            disabled={!!busy}
+            onClick={() => setPanelTab("chromium")}
+          >
+            Chromium (Playwright)
+          </button>
+          <button
+            role="tab"
+            aria-selected={panelTab === "obscura"}
+            disabled={!!busy}
+            onClick={() => setPanelTab("obscura")}
+          >
+            Obscura v0.3.0
+          </button>
+        </div>
+      )}
+      {showingChromium && agentBrowser ? (
+        <div className="browser-agent-body">
+          <section className="browser-card">
+            <div className="browser-row">
+              <h3>Estado de sesión aislada</h3>
+              <span className={"browser-state " + (agentBrowser.active ? "browser-good" : "")}>
+                {agentBrowser.active ? "Sesión activa" : agentBrowser.publicEnabled ? "Validado · listo" : "Laboratorio pendiente"}
+              </span>
+            </div>
+            <p>
+              Motor gratuito de código abierto ({agentBrowser.license}). Perfil temporal vacío: sin tus cookies, cuentas ni archivos personales. Bloquea red privada/local y no evade CAPTCHA.
+            </p>
+            <div className="browser-row">
+              <small>
+                Ejecutable: {agentBrowser.executableName || "No detectado"} · Agente: {agentBrowser.agent?.label || agentLabel || "Control manual"}
+              </small>
+              <div className="browser-actions">
+                <button disabled={!!busy} onClick={() => void refresh()}>
+                  <RefreshCw size={14} />
+                  Actualizar
+                </button>
+                <button
+                  disabled={!!busy || !agentBrowser.available || agentBrowser.active}
+                  onClick={() => void runAgentBrowser("agentBrowserValidateLab", {}, "Laboratorio aislado validado.")}
+                >
+                  Validar laboratorio local
+                </button>
+                {!agentBrowser.active ? (
+                  <button
+                    className="browser-primary"
+                    disabled={!!busy || !agentBrowser.available}
+                    onClick={() =>
+                      void (async () => {
+                        if (!agentBrowser.publicEnabled) {
+                          await runAgentBrowser("agentBrowserValidateLab", {}, "Laboratorio aislado validado.");
+                        }
+                        await runAgentBrowser(
+                          "agentBrowserStart",
+                          { mode: "public", ...(agentId ? { agentId } : {}) },
+                          "Sesión aislada iniciada.",
+                        );
+                      })()
+                    }
+                  >
+                    Iniciar navegador aislado
+                  </button>
+                ) : (
+                  <button
+                    disabled={!!busy}
+                    onClick={() => void runAgentBrowser("agentBrowserStop", {}, "Navegador detenido y perfil temporal eliminado.")}
+                  >
+                    <Square size={13} />
+                    Detener navegador
+                  </button>
+                )}
+              </div>
+            </div>
+            {agentBrowser.labSummary && (
+              <small role="status">
+                Laboratorio: {agentBrowser.labSummary.passed ? "PASS" : "FALLÓ"} ·{" "}
+                {Object.entries(agentBrowser.labSummary.checks).map(([k, v]) => `${k}:${v ? "OK" : "NO"}`).join(" · ")}
+              </small>
+            )}
+            {agentBrowser.captchaDetected && (
+              <div className="browser-warn" role="alert">
+                Se detectó un desafío CAPTCHA o anti-bot. El navegador se detuvo sin intentar eludirlo; complétalo manualmente fuera de la sesión aislada si procede.
+              </div>
+            )}
+          </section>
+          <div className="browser-agent-grid">
+            <section className="browser-card">
+              <div className="browser-row">
+                <h3>Página activa</h3>
+                <span className="browser-state">{agentBrowser.mode === "lab" ? "Laboratorio" : agentBrowser.mode === "public" ? "Web pública" : "Inactivo"}</span>
+              </div>
+              <small>{agentBrowser.title || "Sin página cargada"} {agentBrowser.url ? "· " + agentBrowser.url : ""}</small>
+              <div className="browser-input-row">
+                <input
+                  aria-label="URL pública"
+                  placeholder="https://example.com"
+                  value={urlInput}
+                  disabled={!agentBrowser.active || !!busy}
+                  onChange={(e) => setUrlInput(e.target.value)}
+                />
+                <button
+                  className="browser-primary"
+                  disabled={!agentBrowser.active || !!busy || !urlInput.trim()}
+                  onClick={() => void runAgentBrowser("agentBrowserAction", { action: "navigate", url: urlInput.trim() })}
+                >
+                  Ir
+                </button>
+              </div>
+              <div className="browser-input-row">
+                <input
+                  aria-label="Buscar en la web"
+                  placeholder="Buscar información pública…"
+                  value={searchInput}
+                  disabled={!agentBrowser.active || !!busy || agentBrowser.mode !== "public"}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                />
+                <button
+                  disabled={!agentBrowser.active || !!busy || agentBrowser.mode !== "public" || !searchInput.trim()}
+                  onClick={() => void runAgentBrowser("agentBrowserAction", { action: "search", query: searchInput.trim() })}
+                >
+                  Buscar
+                </button>
+              </div>
+              <div className="browser-actions">
+                <button disabled={!agentBrowser.active || !!busy} onClick={() => void runAgentBrowser("agentBrowserAction", { action: "read" }, "Contenido actualizado.")}>
+                  Leer página
+                </button>
+                <button disabled={!agentBrowser.active || !!busy} onClick={() => void runAgentBrowser("agentBrowserAction", { action: "scroll", direction: "down" })}>
+                  Bajar
+                </button>
+                <button disabled={!agentBrowser.active || !!busy} onClick={() => void runAgentBrowser("agentBrowserAction", { action: "scroll", direction: "up" })}>
+                  Subir
+                </button>
+                <button disabled={!agentBrowser.active || !!busy} onClick={() => void runAgentBrowser("agentBrowserAction", { action: "back" })}>
+                  Atrás
+                </button>
+              </div>
+              {agentBrowser.screenshot?.base64 && (
+                <img
+                  className="browser-capture"
+                  src={"data:image/png;base64," + agentBrowser.screenshot.base64}
+                  alt="Vista previa de la página activa"
+                />
+              )}
+              {agentBrowser.text && (
+                <pre className="browser-text-preview">{agentBrowser.text.slice(0, 3000)}</pre>
+              )}
+            </section>
+            <section className="browser-card">
+              <h3>Interacciones autorizadas y acciones</h3>
+              <p>Hacer clic o escribir requiere autorización nativa explícita en cada acción.</p>
+              <div className="browser-input-row">
+                <input
+                  aria-label="Selector CSS"
+                  placeholder="Ej.: a.more, button#submit"
+                  value={selectorInput}
+                  disabled={!agentBrowser.active || !!busy}
+                  onChange={(e) => setSelectorInput(e.target.value)}
+                />
+                <button
+                  disabled={!agentBrowser.active || !!busy || !selectorInput.trim()}
+                  onClick={() => void runAgentBrowser("agentBrowserAction", { action: "click", selector: selectorInput.trim() })}
+                >
+                  Clic autorizado
+                </button>
+              </div>
+              <div className="browser-input-row">
+                <input
+                  aria-label="Texto a escribir"
+                  placeholder="Texto (sin enviar automáticamente)"
+                  value={typeInput}
+                  disabled={!agentBrowser.active || !!busy}
+                  onChange={(e) => setTypeInput(e.target.value)}
+                />
+                <button
+                  disabled={!agentBrowser.active || !!busy || !selectorInput.trim()}
+                  onClick={() => void runAgentBrowser("agentBrowserAction", { action: "type", selector: selectorInput.trim(), text: typeInput })}
+                >
+                  Escribir autorizado
+                </button>
+              </div>
+              <h4>Registro de acciones ({agentBrowser.actions.length})</h4>
+              <ol className="browser-log">
+                {agentBrowser.actions.length === 0 && <li>Sin acciones registradas todavía.</li>}
+                {agentBrowser.actions.map((a, i) => (
+                  <li key={i} className={a.ok ? "" : "bad"}>
+                    <b>{a.kind}</b>: {a.detail}
+                  </li>
+                ))}
+              </ol>
+            </section>
+          </div>
+        </div>
+      ) : (
       <div className="browser-body">
         <section className="browser-card">
           <div className="browser-row">
@@ -640,7 +907,7 @@ export function BrowserPanel({
                     ? "Último estado registrado: " + STATUS[session.status]
                     : session.status === "completed" &&
                         (session.text !== FIXTURE_MARKER ||
-                          (session.screenshot !== null && (!src || imageError)))
+                          (session.screenshot != null && (!src || imageError)))
                       ? "Resultado no verificable"
                       : STATUS[session.status]}
                 </strong>
@@ -696,6 +963,7 @@ export function BrowserPanel({
           </small>
         </section>
       </div>
+      )}
       <footer className="browser-footer" role="status" aria-live="polite">
         {busy
           ? "Operación local en curso…"

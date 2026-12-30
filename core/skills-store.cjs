@@ -14,8 +14,12 @@ const ok = (v,reason) => {if(!v) throw new Error(reason);};
 const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
 const plain = v => v && typeof v === 'object' && [Object.prototype,null].includes(Object.getPrototypeOf(v));
 const copy = v => JSON.parse(JSON.stringify(v));
-const eq = (a,b) => process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b;
-const same = (a,b) => a.dev===b.dev && a.ino===b.ino;
+const eq = (a,b) => (process.platform==='win32'||process.platform==='darwin')?a.toLowerCase()===b.toLowerCase():a===b;
+const same = (a,b) => a.dev===b.dev && a.ino===b.ino && a.ino!==0n;
+const isUnc = p => typeof p==='string' && /^\\\\|^\/\//.test(p);
+const localAbs = p => typeof p==='string' && path.isAbsolute(p) && path.resolve(p)===p && !isUnc(p) && (process.platform!=='win32'||/^[A-Za-z]:\\/.test(p));
+const UNSAFE_CTRL = /[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
+const UNSAFE_DOC_CTRL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
 const within = (base,p) => {const r=path.relative(base,p);return r==='' || (!path.isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+path.sep));};
 const text = (b) => new TextDecoder('utf-8',{fatal:true}).decode(b);
 function validPart(p) {
@@ -27,7 +31,9 @@ function logical(p) {
   const ps=p.split('/'); ok(ps.length<=LIMIT.depth && ps.every(validPart),'Ruta del paquete no permitida');return ps;
 }
 function directory(p) {
-  const resolved=path.resolve(p); const rel=path.parse(resolved);
+  const resolved=path.resolve(p);
+  ok(!isUnc(resolved)&&(process.platform!=='win32'||/^[A-Za-z]:\\/.test(resolved)),'Directorio de red o no local no permitido');
+  const rel=path.parse(resolved);
   let current=rel.root;
   for(const seg of resolved.slice(rel.root.length).split(path.sep).filter(Boolean)){
     current=path.join(current,seg);const st=fs.lstatSync(current,{bigint:true});
@@ -69,7 +75,7 @@ function boundedNames(dir,max) {
   finally{d.closeSync();}return names.sort();
 }
 function snapshotLocal(dir) {
-  ok(typeof dir==='string'&&path.isAbsolute(dir)&&path.resolve(dir)===dir,'Carpeta local no canónica');directory(dir);
+  ok(localAbs(dir),'Carpeta local no canónica');directory(dir);
   const files=[];let size=0,dirs=0;
   function scan(current,prefix) {
     for(const n of boundedNames(current,LIMIT.files+LIMIT.dirs)){
@@ -107,9 +113,9 @@ function info(md){
     else if(event==='close'){ok(state.anchor==null,'Anclas no admitidas');depth--;}
   }});
   ok(plain(meta)&&typeof meta.name==='string'&&NAME.test(meta.name)&&meta.name.length<=64,'Nombre de skill inválido');
-  const field=(k,len,required=false)=>{if(!own(meta,k)&&!required)return null;const v=meta[k];ok(typeof v==='string'&&v.trim().length>0&&v.length<=len&&!/[\x00-\x08\x0b-\x1f\x7f]/.test(v),'Campo inválido: '+k);return v.trim();};
+  const field=(k,len,required=false)=>{if(!own(meta,k)&&!required)return null;const v=meta[k];ok(typeof v==='string'&&v.trim().length>0&&v.length<=len&&!UNSAFE_CTRL.test(v),'Campo inválido: '+k);return v.trim();};
   const description=field('description',1024,true),license=field('license',512),compatibility=field('compatibility',500);
-  if(own(meta,'metadata'))ok(plain(meta.metadata)&&Object.entries(meta.metadata).length<=32&&Object.entries(meta.metadata).every(([k,v])=>/^[a-zA-Z0-9_-]{1,64}$/.test(k)&&typeof v==='string'&&v.length<=512),'metadata debe contener sólo cadenas cortas');
+  if(own(meta,'metadata'))ok(plain(meta.metadata)&&Object.entries(meta.metadata).length<=32&&Object.entries(meta.metadata).every(([k,v])=>/^[a-zA-Z0-9_-]{1,64}$/.test(k)&&typeof v==='string'&&v.length<=512&&!UNSAFE_CTRL.test(v)),'metadata debe contener sólo cadenas cortas');
   const extensionKeys=Object.keys(meta.metadata||{});
   // Nonstandard presentation extensions (e.g. argument-hint) are retained
   // in the immutable package for inspection but never activate natively in 0.6.
@@ -132,7 +138,7 @@ function bundleRecord(b,allowLocal=false){
     const filename=ps.at(-1), active=/^(?:scripts?|bin|hooks?)$/i.test(ps[0])||/\.(?:js|cjs|mjs|ts|jsx|tsx|py|rb|sh|bash|zsh|cmd|bat|ps1|exe|dll|so|wasm|html?|svg|hta|lnk|jar|com|msi|vbs)$/i.test(filename)||bytes.subarray(0,2).toString()==='#!';
     executable ||= active;
     const docName=/\.(md|txt)$/i.test(filename)||/^(LICENSE|LICENCE|NOTICE)(?:\.(md|txt))?$/i.test(filename);
-    if(!docName)nonDoc=true;else try{if(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text(bytes)))nonDoc=true;}catch{nonDoc=true;}
+    if(!docName)nonDoc=true;else try{if(UNSAFE_DOC_CTRL.test(text(bytes)))nonDoc=true;}catch{nonDoc=true;}
     files.push({path:f.path,contentBase64:s,size:bytes.length});
   }
   files.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
@@ -149,7 +155,7 @@ function bundleRecord(b,allowLocal=false){
   return {digest,name,description,license,compatibility,source,files:files.map(({path,size})=>({path,size})),risk,instructions,encoded};
 }
 function createSkillStore(root,{now=Date.now}={}) {
-  ok(typeof root==='string'&&path.isAbsolute(root)&&path.resolve(root)===root,'Perfil no canónico');
+  ok(localAbs(root),'Perfil no canónico');
   directory(path.dirname(root));root=ensure(path.dirname(root),path.basename(root));
   const pkg=ensure(root,'packages'), ws=ensure(root,'workspaces'), previews=new Map();
   const iso=()=>new Date(now()).toISOString();
@@ -217,7 +223,7 @@ function createSkillStore(root,{now=Date.now}={}) {
   }
   const api={
     list:()=>packageNames().map(n=>{ok(n.endsWith('.json'),'Registro de biblioteca desconocido');const x=record(n.slice(0,-5));return summary(x.r,x.installedAt);}),
-    previewLocal:dir=>{ok(typeof dir==='string'&&path.isAbsolute(dir)&&path.resolve(dir)===dir&&!within(dir,root)&&!within(root,dir),'Seleccione una carpeta externa al perfil');return preview(snapshotLocal(dir),dir);},
+    previewLocal:dir=>{ok(localAbs(dir)&&!within(dir,root)&&!within(root,dir),'Seleccione una carpeta externa al perfil');return preview(snapshotLocal(dir),dir);},
     previewBundle:bundle=>preview(bundle,null),
     install,
     read:id=>{const x=record(id);return {...summary(x.r,x.installedAt),instructions:x.r.instructions};},

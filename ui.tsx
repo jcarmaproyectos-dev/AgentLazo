@@ -1,6 +1,8 @@
+import {NoticeContext,useNoticeCenter} from "./notifications";
 import { useRef, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Users, SlidersHorizontal, Gauge, Timer, Palette, Save,
   LayoutDashboard,
   Bot,
   FolderGit2,
@@ -16,6 +18,7 @@ import {
   GitBranch,
   Command,
   ShieldCheck,
+  Sparkles,
   Sun,
   Moon,
   X,
@@ -34,7 +37,7 @@ import {
 import "./ui.css";
 import { LocalPanel } from "./local-panel";
 import { SkillsPanel } from "./skills-panel";
-import { TeamPanel } from "./team-panel";
+import { TeamPanel, type Catalog, type LocalCache } from "./team-panel";
 import { OnboardingPanel } from "./onboarding-panel";
 import { Reports, remainingTime, quotaName, weeklyPace } from "./reports";
 import "./lazo.css";
@@ -52,6 +55,8 @@ type Provider = Data & { id: string; rows?: Data[]; models?: string[] };
 type State = {
   revision: number;
   firstRunRequired?: boolean;
+  cachedCli?: Catalog["cli"];
+  cachedLocal?: LocalCache;
   tasks: Task[];
   projects: Data[];
   rank: Data[];
@@ -69,32 +74,8 @@ declare global {
     };
   }
 }
-const pages = [
-  "Panel",
-  "Agentes",
-  "Proyectos",
-  "Tareas",
-  "Historial",
-  "Analíticas",
-  "Ajustes",
-  "IA local",
-  "Skills",
-  "Espacios",
-  "Equipo",
-];
-const icons = [
-  LayoutDashboard,
-  Bot,
-  FolderGit2,
-  Columns3,
-  History,
-  ChartNoAxesCombined,
-  Settings,
-  Cpu,
-  BookOpen,
-  Layers,
-  Bot,
-];
+import { Orbit, pages } from "./orbit";
+import { RESET_LAYOUT_EVENT } from "./resize-handle";
 const name = (id: string) => (id === "codex" ? "Codex" : "Antigravity");
 const stamp = (n: number) =>
   n
@@ -104,7 +85,7 @@ const stamp = (n: number) =>
       })
     : "—";
 const pct = (n: number) =>
-  n == null || n < 0 ? "—" : Number(n.toFixed(1)) + "%";
+  !Number.isFinite(n) || n < 0 ? "—" : Number(n.toFixed(1)) + "%";
 const active = (t: Task) =>
   ["En curso", "Preparando", "En cola"].includes(t.status);
 function Logo({ id }: { id: string }) {
@@ -274,9 +255,19 @@ function Reply({
 }
 function App() {
   const [d, set] = useState<State>(),
-    [page, go] = useState(10),
+    [page, setPage] = useState(10),
+    [agentsTab, setAgentsTab] = useState<"agentes" | "resumen" | "tareas">("agentes"),
+    [projectsTab, setProjectsTab] = useState<"espacios" | "repos">("espacios"),
+    [analyticsTab, setAnalyticsTab] = useState<"metricas" | "historial">("metricas");
+  const go = (next: number) => {
+    if (next === 0) { setAgentsTab("resumen"); setPage(1); return; }
+    if (next === 3) { setAgentsTab("tareas"); setPage(1); return; }
+    if (next === 9) { setProjectsTab("espacios"); setPage(2); return; }
+    if (next === 4) { setAnalyticsTab("historial"); setPage(5); return; }
+    setPage(next);
+  };
+  const
     [modal, show] = useState(""),
-    [msg, say] = useState(""),
     [busy, spin] = useState(false),
     [agent, choose] = useState("codex"),
     [project, select] = useState(""),
@@ -286,33 +277,46 @@ function App() {
     [cfg, edit] = useState<Data>({}),
     [recommended, suggest] = useState<Data>();
   const [pending, waitFor] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const stateRevRef = useRef(-1);
   const [firstRunDismissed, dismissFirstRun] = useState(false);
   const [firstRunWarning, warnFirstRun] = useState("");
   const firstRunPending = d?.firstRunRequired === true && !firstRunDismissed;
   const call = window.bridge.call;
-  const read = async () => set(await call("state"));
+  const read = async () => {
+    try {
+      const next = await call("state");
+      if (!next || typeof next !== "object") throw Error("Estado vacío");
+      const rev = Number(next.revision);
+      if (!Number.isFinite(rev) || rev >= stateRevRef.current) {
+        if (Number.isFinite(rev)) stateRevRef.current = rev;
+        set(next);
+      }
+      setLoadError("");
+    } catch (e) {
+      setLoadError(String(e).split("Error: ").pop() || "No se pudo cargar el estado de AgentLazo");
+    }
+  };
+  const center=useNoticeCenter(firstRunPending?undefined:d,page,read);
+  const say=(body:string)=>center.notify("info","AgentLazo",body);
   async function act(op: string, x: Data = {}, success?: string) {
     try {
+      if((op==="run"||op==="reply")&&!(await center.reviewTask(x.id,op==="reply"?x:undefined)))return false;
       const y = await call(op, x);
       await read();
-      if (success) say(success);
+      if (success && y!==false) center.notify("success",op==="config"?"Ajustes":"AgentLazo",success);
+      if(op==="run"||op==="reply")center.notify(y===false?"cancel":"info","Tareas",y===false?"El agente no ha recibido autorización.":"Solicitud registrada. Consulta el estado en Tareas.");
       return y ?? true;
     } catch (e) {
-      say(String(e).split("Error: ").pop() || "Error");
+      center.notify("error","AgentLazo",String(e).split("Error: ").pop() || "Error");
       return false;
     }
   }
   useEffect(() => {
-    read();
-    const i = setInterval(read, 2500);
+    void read();
+    const i = setInterval(() => { void read(); }, 2500);
     return () => clearInterval(i);
   }, []);
-  useEffect(() => {
-    if (msg) {
-      const i = setTimeout(() => say(""), 6500);
-      return () => clearTimeout(i);
-    }
-  }, [msg]);
   useEffect(() => {
     if (d) edit(d.config);
   }, [page, JSON.stringify(d?.config)]);
@@ -320,7 +324,12 @@ function App() {
     if (!project && d?.projects.length) select(d.projects[0].id);
   }, [d]);
   useEffect(() => {
-    if (!firstRunPending && project && page === 2) act("inspect", { project }).then(view);
+    if (firstRunPending || !project || page !== 2) return;
+    let alive = true;
+    act("inspect", { project }).then((res) => {
+      if (alive && res && typeof res === "object") view(res);
+    });
+    return () => { alive = false; };
   }, [project, page, firstRunPending]);
   useEffect(
     () =>
@@ -333,14 +342,29 @@ function App() {
   useEffect(() => {
     document.querySelector("main")?.scrollTo(0, 0);
   }, [page]);
-  if (!d) return <main>Abriendo AgentLazo…</main>;
+  if (!d)
+    return loadError ? (
+      <main>
+        <section>
+          <h3>No se pudo abrir AgentLazo</h3>
+          <p>{loadError}</p>
+          <button className="primary" onClick={() => void read()}>Reintentar</button>
+        </section>
+      </main>
+    ) : (
+      <main>Abriendo AgentLazo…</main>
+    );
   if (firstRunPending) {
-    async function completeFirstRun(theme: FirstRunTheme | null, destination: FirstRunDestination) {
+    async function completeFirstRun(theme: FirstRunTheme | null, destination: FirstRunDestination, authorizeCli?: boolean) {
       let timer: number | undefined;
       try {
         const fresh = await Promise.race([
           (async () => {
             if (await call("firstRunComplete", { theme }) !== true) throw Error();
+            if (authorizeCli === true) {
+              await call("setCliAuthorization", { authorized: true }).catch(() => {});
+              await call("groupsQuickSetup", {}).catch(() => {});
+            }
             const next: State = await call("state");
             if (next?.firstRunRequired !== false) throw Error();
             return next;
@@ -360,7 +384,7 @@ function App() {
     }
     return <FirstRunPanel theme={d.config.theme === "dark" ? "dark" : "light"} call={call} complete={completeFirstRun}/>;
   }
-  const { tasks, projects, providers, history, config, rank, requests } = d;
+  const { tasks, projects, providers, history, config, rank } = d;
   const best = rank.find((r) => r.ready),
     current = tasks.find((t) => t.id === modal),
     proj = projects.find((p) => p.id === project),
@@ -380,7 +404,7 @@ function App() {
       const t=current.tasks.find(x=>x.id===id);
       if(!t)throw Error("La tarea clásica no se puede verificar");
       set(current);go(3);open(t);
-    } catch (e) {say(String(e).split("Error: ").pop()||"Tarea no disponible");}
+    } catch (e) {center.notify("error","AgentLazo",String(e).split("Error: ").pop()||"Tarea no disponible");}
   }
   async function link() {
     const p = await act("link");
@@ -434,7 +458,9 @@ function App() {
                 <div className="track">
                   <div
                     style={{
-                      width: r.remaining == null ? "0%" : pct(r.remaining),
+                      width: Number.isFinite(r.remaining)
+                        ? Math.max(0, Math.min(100, Number(r.remaining))) + "%"
+                        : "0%",
                       background:
                         r.remaining === 0
                           ? "#aaa"
@@ -446,7 +472,7 @@ function App() {
                 {pace && (
                   <span
                     className={"paceMark " + pace.status}
-                    style={{ left: pace.expectedRemaining + "%" }}
+                    style={{ left: Math.max(0, Math.min(100, pace.expectedRemaining)) + "%" }}
                     title={`Referencia semanal (~14.3%/día): debería quedar ${pct(pace.expectedRemaining)} (${pct(pace.expectedUsed)} usado)`}
                   />
                 )}
@@ -565,34 +591,35 @@ function App() {
       theme: config.theme === "dark" ? "light" : "dark",
     });
   return (
-    <div className={"shell " + config.theme+(page===10?" alz-team-shell":"")}>
-      <aside>
-        <div className="brand alz-brand"><img src="./agentlazo-logo.svg" alt="" /><div>AgentLazo<small>Espacio de agentes</small></div></div>
-        <button className="primary alz-new-work" onClick={projects.length ? create : link}><Plus size={16}/> {projects.length ? "Nuevo trabajo" : "Vincular proyecto"}</button>
-        {[["TRABAJO",[10,0,9,3,7]], ["RECURSOS",[1,8,2]], ["SEGUIMIENTO",[4,5,6]]].map(([group,indices]) => <div key={String(group)} className="alz-nav-group"><label>{group}</label>{(indices as number[]).map(i=>{const Icon=icons[i];return <button key={pages[i]} className={page===i?"selected":""} onClick={()=>go(i)} aria-current={page===i?"page":undefined}><Icon size={17}/>{pages[i]}{i===3&&!!todo.length&&<small>{todo.length}</small>}</button>})}</div>)}
-        {projects.length>0&&<div className="alz-nav-group alz-projects"><label>PROYECTOS VINCULADOS</label>{projects.slice(0,5).map(p=><button key={p.id} title={p.name} onClick={()=>{select(p.id);go(2)}}><FolderGit2 size={15}/><span>{p.name}</span></button>)}</div>}
-        <div className="grow" />
-        <div className="local">
-          <ShieldCheck size={18} />
-          <div>
-            Datos locales · Beta<small>AgentLazo 0.21</small>
-          </div>
+    <div className={"shell " + config.theme+(page===10?" alz-team-shell":"")+(config.animations===false?" reduced-motion":"")+(config.density==="compact"?" alz-compact":"")}
+      >
+      {config.lavaBg !== false && (
+        <div className="alz-lava-bg" aria-hidden="true">
+          <span className="alz-lava-blob b1" />
+          <span className="alz-lava-blob b2" />
+          <span className="alz-lava-blob b3" />
         </div>
-        <button onClick={switchTheme}>
-          {config.theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}Tema{" "}
-          {config.theme === "dark" ? "claro" : "oscuro"}
-        </button>
-      </aside>
+      )}
+      <NoticeContext.Provider value={center.channel}>
+      {page!==10&&<Orbit page={page} go={go} tasks={todo.length}/>}
       <div className="body">
         <header>
           <span className="grow">{pages[page]}</span>
+          {page!==10&&<>
+            {projects.length>0&&<select aria-label="Proyectos vinculados" value="" style={{maxWidth:160}} onChange={e=>{if(e.target.value){select(e.target.value);go(2)}}}>
+              <option value="" disabled>Proyectos vinculados</option>
+              {projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>}
+            <button onClick={switchTheme} title="Cambiar tema" aria-label="Cambiar tema">{config.theme==="dark"?<Sun size={16}/>:<Moon size={16}/>}</button>
+            {center.bell}
+          </>}
           {running.length > 0 && (
             <button className="danger" onClick={() => act("stopAll")}>
               <Square size={13} />
               Detener todo
             </button>
           )}
-          {page<7&&<><button
+          {page!==10&&<><button
             disabled={busy}
             onClick={async () => {
               spin(true);
@@ -608,7 +635,7 @@ function App() {
             {projects.length ? "Nueva tarea" : "Vincular proyecto"}
           </button></>}
         </header>
-        <main className={page===10?"team-page":page === 7 ? "local-page" : (page===8||page===9) ? "skills-page" : undefined}>
+        <main className={page===10?"team-page":page === 6 ? "alz-settings-page" : page === 7 ? "local-page" : (page===8||page===9) ? "skills-page" : undefined}>
           <h1>{page === 0 ? "Resumen de actividad" : pages[page]}</h1>
           <p>
             {
@@ -626,7 +653,26 @@ function App() {
               ][page]
             }
           </p>
-          {page === 0 &&
+          {page === 1 && (
+            <div className="alz-subtabs" role="tablist" aria-label="Secciones de Agentes">
+              <button type="button" role="tab" aria-selected={agentsTab === "agentes"} onClick={() => setAgentsTab("agentes")}>Agentes y conexión</button>
+              <button type="button" role="tab" aria-selected={agentsTab === "resumen"} onClick={() => setAgentsTab("resumen")}>Panel y resumen</button>
+              <button type="button" role="tab" aria-selected={agentsTab === "tareas"} onClick={() => setAgentsTab("tareas")}>Tareas ({todo.length})</button>
+            </div>
+          )}
+          {page === 2 && (
+            <div className="alz-subtabs" role="tablist" aria-label="Secciones de Proyectos">
+              <button type="button" role="tab" aria-selected={projectsTab === "espacios"} onClick={() => setProjectsTab("espacios")}>Espacios de trabajo</button>
+              <button type="button" role="tab" aria-selected={projectsTab === "repos"} onClick={() => setProjectsTab("repos")}>Repositorios Git</button>
+            </div>
+          )}
+          {page === 5 && (
+            <div className="alz-subtabs" role="tablist" aria-label="Secciones de Analíticas">
+              <button type="button" role="tab" aria-selected={analyticsTab === "metricas"} onClick={() => setAnalyticsTab("metricas")}>Métricas y cuotas</button>
+              <button type="button" role="tab" aria-selected={analyticsTab === "historial"} onClick={() => setAnalyticsTab("historial")}>Historial</button>
+            </div>
+          )}
+          {page === 1 && agentsTab === "resumen" &&
             (!projects.length ||
               !providers.some(p=>p.connectionState?.ready)) && (
               <section>
@@ -644,32 +690,35 @@ function App() {
                 </div>
               </section>
             )}
-          {page === 1 && <OnboardingPanel call={call} act={act} go={go}/>}
-          {!!requests.length && (
-            <section>
-              <h3>Solicitudes MCP · {requests.length}</h3>
-              {requests.map((a) => (
-                <div key={a.key}>
-                  <p>
-                    {projects.find((p) => p.id === a.project)?.name} · {a.name}{" "}
-                    · {a.id} · {a.agent}
+          <div hidden={page !== 1 || agentsTab !== "agentes"}>
+            <section aria-label="Autorización de CLIs" style={{marginBottom:16}}>
+              <div className="row" style={{alignItems:"center",gap:12,flexWrap:"wrap"}}>
+                <ShieldCheck size={18}/>
+                <div className="grow">
+                  <h3 style={{margin:0}}>Acceso automático a Codex y Antigravity</h3>
+                  <p style={{margin:"4px 0 0"}}>
+                    {config.cliAuthorized
+                      ? "Autorizado: los modelos y cuotas se cargan automáticamente y puedes chatear en 1:1 o en grupo en 1 clic."
+                      : "Autorízalo una sola vez para cargar modelos y cuotas automáticamente y escribir directo a Codex y Antigravity sin confirmaciones repetitivas."}
                   </p>
-                  <pre>{a.text}</pre>
-                  <div className="row">
-                    {[false, true].map((accept) => (
-                      <button
-                        key={String(accept)}
-                        onClick={() => act("request", { key: a.key, accept })}
-                      >
-                        {accept ? "Aceptar" : "Rechazar"}
-                      </button>
-                    ))}
-                  </div>
                 </div>
-              ))}
+                {config.cliAuthorized ? (
+                  <>
+                    <span className="badge ok">Autorizado</span>
+                    <button disabled={busy} onClick={() => act("setCliAuthorization", { authorized: false }, "Autorización revocada.")}>
+                      Revocar
+                    </button>
+                  </>
+                ) : (
+                  <button className="primary" disabled={busy} onClick={() => act("setCliAuthorization", { authorized: true }, "CLIs autorizadas. Cargando modelos y cuotas…")}>
+                    Autorizar CLIs y cargar modelos
+                  </button>
+                )}
+              </div>
             </section>
-          )}
-          {page === 0 && (
+            <OnboardingPanel call={call} act={act} go={go}/>
+          </div>
+          {page === 1 && agentsTab === "resumen" && (
             <div className="stats">
               {[
                 [Activity, "En ejecución", running.length],
@@ -688,7 +737,7 @@ function App() {
               ))}
             </div>
           )}
-          {page <= 1 && (
+          {page === 1 && agentsTab !== "tareas" && (
             <>
               <div className="row heading">
                 <h2 className="grow">
@@ -721,7 +770,7 @@ function App() {
               </div>
             </>
           )}
-          {page === 0 && (
+          {page === 1 && agentsTab === "resumen" && (
             <div className="grid2">
               <section>
                 <h3>Cola de trabajo</h3>
@@ -743,7 +792,7 @@ function App() {
               </section>
             </div>
           )}
-          {page === 2 && (
+          {page === 2 && projectsTab === "repos" && (
             <section>
               <div className="row">
                 {projects.length > 0 && (
@@ -853,7 +902,7 @@ function App() {
               )}
             </section>
           )}
-          {page === 3 && (
+          {page === 1 && agentsTab === "tareas" && (
             <div className="kanban">
               {[
                 todo,
@@ -873,9 +922,9 @@ function App() {
               ))}
             </div>
           )}
-          {(page === 4 || page === 5) && (
+          {page === 5 && (
             <Reports
-              analytics={page === 5}
+              analytics={analyticsTab === "metricas"}
               revision={d.revision}
               projects={projects}
               tasks={tasks}
@@ -883,7 +932,42 @@ function App() {
             />
           )}
           {page === 6 && cfg.thresholds && (
-            <section>
+            <div className="alz-preferences">
+              <section className="alz-appearance">
+                <h2><Palette size={19}/>Apariencia</h2>
+                <div className="alz-themes" role="group" aria-label="Tema de la aplicación">
+                  {(["light","dark"] as const).map(t => (
+                    <button key={t} className={"alz-choice "+t+"-sample"} aria-pressed={cfg.theme===t}
+                      onClick={()=>edit({...cfg,theme:t})}>
+                      <span className="alz-mini" aria-hidden="true"><i/><i/><i/></span>
+                      <span>{t==="light"?<Sun size={16}/>:<Moon size={16}/>}
+                        {t==="light"?"Claro":"Oscuro"}</span>
+                      {cfg.theme===t && <CheckCircle2 size={17}/>}
+                    </button>
+                  ))}
+                </div>
+              </section>
+              <section>
+                <h2><ShieldCheck size={19}/>Autorización de CLIs</h2>
+                <p>
+                  {config.cliAuthorized
+                    ? "Codex y Antigravity están autorizados para actualizar modelos/cuotas y responder directamente en chats."
+                    : "Autoriza Codex y Antigravity una sola vez para evitar confirmaciones repetitivas en cada consulta o mensaje."}
+                </p>
+                <div className="actions">
+                  {config.cliAuthorized ? (
+                    <button disabled={busy} onClick={() => act("setCliAuthorization", { authorized: false }, "Autorización de CLIs revocada.")}>
+                      Revocar autorización
+                    </button>
+                  ) : (
+                    <button className="primary" disabled={busy} onClick={() => act("setCliAuthorization", { authorized: true }, "CLIs autorizadas. Cargando modelos y cuotas…")}>
+                      Autorizar CLIs y cargar modelos
+                    </button>
+                  )}
+                </div>
+              </section>
+              <section>
+                <h2><SlidersHorizontal size={19}/>Agentes y traspasos</h2>
               {Object.entries({
                 profile: [
                   "Equilibrado",
@@ -917,6 +1001,9 @@ function App() {
                   </select>
                 </label>
               ))}
+              </section>
+              <section>
+                <h2><Timer size={19}/>Límites de ejecución</h2>
               {["minutes", "max", "timeout"].map((k, i) => (
                 <label key={k}>
                   {
@@ -933,11 +1020,52 @@ function App() {
                   />
                 </label>
               ))}
-              <label>Umbrales de cuota restante (%)</label>
-              <div className="row">
+              </section>
+              <section>
+                <h2><Sparkles size={19}/>Experiencia e interfaz</h2>
+                <label style={{display:"flex",alignItems:"center",gap:10,cursor:"pointer"}}>
+                  <input type="checkbox" style={{width:"auto",height:"auto",margin:0}} checked={cfg.lavaBg !== false} onChange={(e) => edit({ ...cfg, lavaBg: e.target.checked })} />
+                  Fondo degradado móvil (lámpara de lava)
+                </label>
+                <label style={{display:"flex",alignItems:"center",gap:10,cursor:"pointer"}}>
+                  <input type="checkbox" style={{width:"auto",height:"auto",margin:0}} checked={cfg.animations !== false} onChange={(e) => edit({ ...cfg, animations: e.target.checked })} />
+                  Animaciones en todas las pestañas
+                </label>
+                <label style={{display:"flex",alignItems:"center",gap:10,cursor:"pointer"}}>
+                  <input type="checkbox" style={{width:"auto",height:"auto",margin:0}} checked={cfg.sendOnEnter !== false} onChange={(e) => edit({ ...cfg, sendOnEnter: e.target.checked })} />
+                  Enviar mensajes con Enter (Shift+Enter para nueva línea)
+                </label>
+                <label style={{display:"flex",alignItems:"center",gap:10,cursor:"pointer"}}>
+                  <input type="checkbox" style={{width:"auto",height:"auto",margin:0}} checked={cfg.quietNotifications !== false} onChange={(e) => edit({ ...cfg, quietNotifications: e.target.checked })} />
+                  Avisos rutinarios solo en la campanita
+                </label>
+                <label style={{display:"flex",alignItems:"center",gap:10,cursor:"pointer"}}>
+                  <input type="checkbox" style={{width:"auto",height:"auto",margin:0}} checked={cfg.autoApproveTools === true} onChange={(e) => edit({ ...cfg, autoApproveTools: e.target.checked })} />
+                  Aceptar automáticamente futuras solicitudes de lectura y advertencias
+                </label>
+                <label>
+                  Densidad visual
+                  <select value={cfg.density === "compact" ? "compact" : "comfortable"} onChange={(e) => edit({ ...cfg, density: e.target.value })}>
+                    <option value="comfortable">Cómoda</option>
+                    <option value="compact">Compacta</option>
+                  </select>
+                </label>
+                <div className="actions" style={{marginTop:10}}>
+                  <button type="button" onClick={() => {
+                    for (const k of ["agentlazo.width.team.left","agentlazo.width.team.right","agentlazo.width.lp.left","agentlazo.width.lp.right","agentlazo.width.sk.left"]) {
+                      try { localStorage.removeItem(k); } catch {}
+                    }
+                    window.dispatchEvent(new Event(RESET_LAYOUT_EVENT));
+                    say("Anchos de barras laterales restaurados.");
+                  }}>Restaurar anchos de paneles</button>
+                </div>
+              </section>
+              <section className="alz-thresholds">
+                <h2><Gauge size={19}/>Cuota restante</h2>
+                <div className="alz-percentages">
                 {cfg.thresholds.map((v: number, i: number) => (
-                  <input
-                    key={i}
+                  <label key={i}><input
+                    aria-label={`Umbral ${i+1} de cuota restante (%)`}
                     type="number"
                     value={v}
                     onChange={(e) =>
@@ -949,9 +1077,11 @@ function App() {
                         ),
                       })
                     }
-                  />
+                  /><span>%</span></label>
                 ))}
               </div>
+              </section>
+              <div className="alz-pref-actions">
               <p>
                 El modo automático requiere autorización para ambos proveedores
                 por tarea. Máximo tres traspasos.
@@ -960,13 +1090,14 @@ function App() {
                 className="primary"
                 onClick={() => act("config", cfg, "Preferencias guardadas")}
               >
-                Guardar cambios
+                <Save size={16}/> Guardar cambios
               </button>
-            </section>
+              </div>
+            </div>
           )}
-          <div hidden={page !== 7}><LocalPanel active={page === 7} /></div>
-          <div hidden={page!==8&&page!==9} className="alz-sk-host"><SkillsPanel active={page===8||page===9} view={page === 9 ? "workspaces" : "skills"} /></div>
-          <div hidden={page!==10} className="alz-team-host"><TeamPanel active={page===10} openClassic={go} openClassicTask={openClassicTask}/></div>
+          <div hidden={page !== 7}><LocalPanel active={page === 7} sendOnEnter={config.sendOnEnter !== false} /></div>
+          <div hidden={page!==8 && !(page===2 && projectsTab==="espacios")} className="alz-sk-host"><SkillsPanel active={page===8 || (page===2 && projectsTab==="espacios")} view={page === 2 ? "workspaces" : "skills"} /></div>
+          <div hidden={page!==10} className="alz-team-host"><TeamPanel active={page===10} openClassic={go} openClassicTask={openClassicTask} cachedCli={d.cachedCli} cachedLocal={d.cachedLocal} cliAuthorized={config.cliAuthorized === true} sendOnEnter={config.sendOnEnter !== false} autoApproveTools={config.autoApproveTools === true}/></div>
         </main>
       </div>
       {modal && (
@@ -1223,12 +1354,8 @@ function App() {
           <button type="button" onClick={() => warnFirstRun("")} aria-label="Cerrar aviso de configuración"><X size={14}/></button>
         </div>
       )}
-      {msg && (
-        <button className="toast" aria-live="polite" onClick={() => say("")}>
-          {msg}
-          <X size={14} />
-        </button>
-      )}
+      {center.layer}
+      </NoticeContext.Provider>
     </div>
   );
 }

@@ -7,7 +7,7 @@ export type FirstRunDestination = 10 | 1;
 type FirstRunProps = {
   theme: FirstRunTheme;
   call: (op: string, args?: Record<string, unknown>) => Promise<unknown>;
-  complete: (theme: FirstRunTheme | null, destination: FirstRunDestination) => Promise<void>;
+  complete: (theme: FirstRunTheme | null, destination: FirstRunDestination, authorizeCli?: boolean) => Promise<void>;
 };
 const tools = [
   { id: "git", label: "Git", detail: "Repositorios y espacios de trabajo con agentes CLI." },
@@ -42,6 +42,7 @@ export function FirstRunPanel({ theme, call, complete }: FirstRunProps) {
   const [selected, setSelected] = useState<FirstRunTheme>(theme);
   const [step, setStep] = useState(0);
   const [destination, setDestination] = useState<FirstRunDestination>(10);
+  const [authorizeCli, setAuthorizeCli] = useState(false);
   const [status, setStatus] = useState<ToolStatus | null>(null);
   const [checking, setChecking] = useState(false);
   const [linkBusy, setLinkBusy] = useState<Tool | null>(null);
@@ -72,7 +73,7 @@ export function FirstRunPanel({ theme, call, complete }: FirstRunProps) {
   async function finish(skip: boolean) {
     if (completing.current) return;
     completing.current = true; setSaving(true);
-    await complete(skip ? null : selected, skip ? 10 : destination);
+    await complete(skip ? null : selected, skip ? 10 : destination, !skip && authorizeCli);
   }
 
   return (
@@ -131,6 +132,10 @@ export function FirstRunPanel({ theme, call, complete }: FirstRunProps) {
               <label className={destination===10?"selected":""}><input type="radio" name="initial-destination" aria-label="Abrir Equipo" checked={destination===10} onChange={()=>setDestination(10)}/><div><b>Abrir Equipo</b><small>Crea perfiles, espacios y conversaciones.</small></div><ChevronRight size={17} aria-hidden="true"/></label>
               <label className={destination===1?"selected":""}><input type="radio" name="initial-destination" aria-label="Ir a Agentes" checked={destination===1} onChange={()=>setDestination(1)}/><div><b>Ir a Agentes</b><small>Consulta las guías para conectar tus IA.</small></div><ChevronRight size={17} aria-hidden="true"/></label>
             </fieldset>
+            <label className="first-run-hint" style={{display:"flex",alignItems:"flex-start",gap:8,cursor:"pointer",marginTop:12}}>
+              <input type="checkbox" checked={authorizeCli} onChange={e=>setAuthorizeCli(e.target.checked)} style={{marginTop:3}}/>
+              <span>Autorizar Codex/Antigravity y preparar mis agentes detectados (listo para chatear en Inicio al finalizar).</span>
+            </label>
             <p className="first-run-hint">Esto no acredita que una cuenta, cuota o modelo esté conectado.</p>
           </div>}
         </main>

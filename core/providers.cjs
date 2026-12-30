@@ -12,38 +12,91 @@ const env = Object.fromEntries(
   ),
 );
 const key = Object.keys(env).find((k) => /^path$/i.test(k)) || "PATH";
+function extraUnixDirs(home) {
+  const dirs = [
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    path.join(home, ".local/bin"),
+    path.join(home, ".npm-global/bin"),
+    path.join(home, ".volta/bin"),
+    path.join(home, ".asdf/shims"),
+    path.join(home, ".bun/bin"),
+    path.join(home, ".antigravity/bin"),
+    path.join(home, "Applications/Codex.app/Contents/Resources"),
+    "/Applications/Codex.app/Contents/Resources",
+    "/Applications/Antigravity.app/Contents/Resources/bin",
+    "/Applications/Antigravity.app/Contents/MacOS",
+    "/Applications/Ollama.app/Contents/Resources",
+  ];
+  const semverDesc = (a, b) => {
+    const pa = a.replace(/^v/, "").split(".").map(Number);
+    const pb = b.replace(/^v/, "").split(".").map(Number);
+    for (let i = 0; i < 3; i++) {
+      if ((pb[i] || 0) !== (pa[i] || 0)) return (pb[i] || 0) - (pa[i] || 0);
+    }
+    return b.localeCompare(a);
+  };
+  try {
+    const nvmRoot = path.join(home, ".nvm/versions/node");
+    if (fs.existsSync(nvmRoot)) {
+      const vers = fs
+        .readdirSync(nvmRoot)
+        .filter((v) => /^v?\d+\.\d+\.\d+/.test(v))
+        .sort(semverDesc);
+      if (vers.length) dirs.push(path.join(nvmRoot, vers[0], "bin"));
+    }
+  } catch {}
+  try {
+    const fnmRoot = path.join(home, ".fnm/node-versions");
+    if (fs.existsSync(fnmRoot)) {
+      const vers = fs
+        .readdirSync(fnmRoot)
+        .filter((v) => /^v?\d+\.\d+\.\d+/.test(v))
+        .sort(semverDesc);
+      if (vers.length)
+        dirs.push(path.join(fnmRoot, vers[0], "installation", "bin"));
+    }
+  } catch {}
+  return dirs;
+}
 env[key] = [
-  env[key],
-  ...(process.platform === "win32"
-    ? [
-        path.join(
-          process.env.LOCALAPPDATA || path.join(homedir(), "AppData", "Local"),
-          "Programs",
-          "OpenAI",
-          "Codex",
-          "bin",
-        ),
-        path.join(
-          process.env.LOCALAPPDATA || path.join(homedir(), "AppData", "Local"),
-          "agy",
-          "bin",
-        ),
-        path.join(
-          process.env.APPDATA || path.join(homedir(), "AppData", "Roaming"),
-          "npm",
-        ),
-        path.join(process.env.ProgramFiles || "C:/Program Files", "nodejs"),
-        path.join(process.env.ProgramFiles || "C:/Program Files", "Git", "cmd"),
-      ]
-    : [path.join(homedir(), "Applications/Codex.app/Contents/Resources")]),
-  "/opt/homebrew/bin",
-  "/usr/local/bin",
-  path.join(homedir(), ".local/bin"),
-  path.join(homedir(), ".npm-global/bin"),
-  "/Applications/Codex.app/Contents/Resources",
-]
-  .filter(Boolean)
-  .join(path.delimiter);
+  ...new Set(
+    [
+      ...(env[key] ? String(env[key]).split(path.delimiter) : []),
+      ...(process.platform === "win32"
+        ? [
+            path.join(
+              process.env.LOCALAPPDATA ||
+                path.join(homedir(), "AppData", "Local"),
+              "Programs",
+              "OpenAI",
+              "Codex",
+              "bin",
+            ),
+            path.join(
+              process.env.LOCALAPPDATA ||
+                path.join(homedir(), "AppData", "Local"),
+              "agy",
+              "bin",
+            ),
+            path.join(
+              process.env.APPDATA || path.join(homedir(), "AppData", "Roaming"),
+              "npm",
+            ),
+            path.join(
+              process.env.ProgramFiles || "C:/Program Files",
+              "nodejs",
+            ),
+            path.join(
+              process.env.ProgramFiles || "C:/Program Files",
+              "Git",
+              "cmd",
+            ),
+          ]
+        : extraUnixDirs(homedir())),
+    ].filter(Boolean),
+  ),
+].join(path.delimiter);
 env.AGY_CLI_DISABLE_AUTO_UPDATE = "true";
 function isFile(p) {
   try {
@@ -56,7 +109,7 @@ function sanitizeCliError(raw) {
   const redacted = String(raw ?? "")
     .replace(/\x1b\[[0-9;]*[A-Za-z]/g, "")
     .replace(
-      /-----BEGIN [^-]+PRIVATE KEY-----[\s\S]*?(?:-----END [^-]+PRIVATE KEY-----|$)|\b(?:sk-|ghp_|github_pat_|AIza)[\w-]{12,}|(?:password|token|secret|api[_-]?key)\s*[:=]\s*\S+|Bearer\s+\S+/gi,
+      /-----BEGIN [^-]+PRIVATE KEY-----[\s\S]*?(?:-----END [^-]+PRIVATE KEY-----|$)|https?:\/\/[^\s/:]+:[^\s/@]+@|\b(?:sk-|nvapi-|gh[pousr]_|github_pat_|AIza)[\w-]{12,}|\bAKIA[A-Z0-9]{16}\b|(?:password|passwd|token|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|aws_secret_access_key)["']?\s*[:=]\s*["']?[^\s,;}{"']+|(?:Bearer|Basic)\s+[A-Za-z0-9+/=_.-]{8,}/gi,
       "[oculto]",
     );
   const lines = redacted
@@ -98,9 +151,9 @@ function formatCodexError(err, code) {
         : "comprueba versión, permisos y sesión en la CLI"))
   );
 }
-let cachedStoreCodex;
+let cachedStoreCodex = null;
 function findWindowsStoreCodex() {
-  if (cachedStoreCodex !== undefined) return cachedStoreCodex;
+  if (cachedStoreCodex && isFile(cachedStoreCodex)) return cachedStoreCodex;
   cachedStoreCodex = null;
   if (process.platform !== "win32") return null;
   try {
@@ -156,8 +209,32 @@ function findNative(name, dirs) {
   return null;
 }
 function resolveCommand(cmd, args = [], targetEnv = env) {
-  if (process.platform !== "win32" || typeof cmd !== "string" || !cmd)
+  if (typeof cmd !== "string" || !cmd)
     return { file: cmd, args, env: targetEnv };
+  if (process.platform !== "win32") {
+    if (cmd.includes("/")) return { file: cmd, args, env: targetEnv };
+    const pathKeys = Object.keys(targetEnv)
+      .filter((k) => /^path$/i.test(k))
+      .sort((a, b) => (a === "PATH" ? -1 : b === "PATH" ? 1 : 0));
+    const dirs = [
+      ...new Set(
+        pathKeys
+          .flatMap((k) => String(targetEnv[k] || "").split(path.delimiter))
+          .map((d) => d.trim().replace(/^"(.*)"$/, "$1"))
+          .filter(Boolean),
+      ),
+    ];
+    for (const dir of dirs) {
+      const candidate = path.join(dir, cmd);
+      try {
+        if (fs.statSync(candidate).isFile()) {
+          fs.accessSync(candidate, fs.constants.X_OK);
+          return { file: candidate, args, env: targetEnv };
+        }
+      } catch {}
+    }
+    return { file: cmd, args, env: targetEnv };
+  }
   if ((/[\\/]/.test(cmd) || /\.(?:exe|com)$/i.test(cmd)) && isFile(cmd))
     return { file: cmd, args, env: targetEnv };
   const pathKeys = Object.keys(targetEnv)
@@ -590,20 +667,21 @@ function command(t, prompt, bridge = null) {
     ],
   };
 }
-function askCodex({ message, session = "", model = "", cwd = "" }) {
+function askCodex({ message, session = "", model = "", cwd = "", signal = null }) {
   return new Promise((resolve, reject) => {
     if (
       typeof message !== "string" ||
       !message.trim() ||
-      message.trim().length > 4000
+      message.trim().length > 8000
     )
       return reject(
-        Error("El mensaje debe ser texto entre 1 y 4000 caracteres"),
+        Error("El mensaje debe ser texto entre 1 y 8000 caracteres"),
       );
     if (session && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{1,150}$/.test(session))
       return reject(Error("Sesión inválida"));
     if (model && !/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,150}$/.test(model))
       return reject(Error("Modelo inválido"));
+    if (signal?.aborted) return reject(Error("Cancelado por el usuario"));
     let workDir = require("node:os").tmpdir();
     if (cwd) {
       try {
@@ -630,6 +708,7 @@ function askCodex({ message, session = "", model = "", cwd = "" }) {
       "read-only",
       "--skip-git-repo-check",
       "--json",
+      ...(cwd ? ["-C", workDir] : []),
       ...(model ? ["--model", model] : []),
       ...(session ? ["resume", session] : []),
       "-",
@@ -639,6 +718,7 @@ function askCodex({ message, session = "", model = "", cwd = "" }) {
       env: resolved.env,
       cwd: workDir,
       windowsHide: true,
+      detached: process.platform !== "win32",
       stdio: ["pipe", "pipe", "pipe"],
     });
     let buf = "",
@@ -649,27 +729,39 @@ function askCodex({ message, session = "", model = "", cwd = "" }) {
       done = false,
       failed = false,
       settled = false;
+    const killChild = () => {
+      if (!child?.pid) return;
+      if (process.platform === "win32")
+        spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+          windowsHide: true,
+        }).on("error", () => {
+          try {
+            child.kill();
+          } catch {}
+        });
+      else
+        try {
+          process.kill(-child.pid, "SIGTERM");
+        } catch {
+          try {
+            child.kill();
+          } catch {}
+        }
+    };
+    const onAbort = () => {
+      killChild();
+      finish(reject, Error("Cancelado por el usuario"));
+    };
     const finish = (fn, val) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (signal) signal.removeEventListener?.("abort", onAbort);
       fn(val);
     };
+    if (signal) signal.addEventListener?.("abort", onAbort, { once: true });
     const timer = setTimeout(() => {
-      if (child.pid) {
-        if (process.platform === "win32")
-          spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
-            windowsHide: true,
-          }).on("error", () => {
-            try {
-              child.kill();
-            } catch {}
-          });
-        else
-          try {
-            child.kill();
-          } catch {}
-      }
+      killChild();
       finish(reject, Error("Tiempo agotado esperando respuesta de Codex"));
     }, 120000);
     child.stdin.on("error", () => {});
@@ -750,6 +842,151 @@ function askCodex({ message, session = "", model = "", cwd = "" }) {
     });
   });
 }
+function askAgy({ message, session = "", model = "", cwd = "", signal = null }) {
+  return new Promise((resolve, reject) => {
+    if (
+      typeof message !== "string" ||
+      !message.trim() ||
+      message.trim().length > 8000
+    )
+      return reject(
+        Error("El mensaje debe ser texto entre 1 y 8000 caracteres"),
+      );
+    if (session && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{1,150}$/.test(session))
+      return reject(Error("Sesión inválida"));
+    if (model && !/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,150}$/.test(model))
+      return reject(Error("Modelo inválido"));
+    if (signal?.aborted) return reject(Error("Cancelado por el usuario"));
+    let workDir = require("node:os").tmpdir();
+    if (cwd) {
+      try {
+        if (!fs.statSync(cwd).isDirectory()) throw Error();
+        workDir = cwd;
+      } catch {
+        return reject(Error("Directorio de trabajo inválido"));
+      }
+    }
+    const args = [
+      "--no-server",
+      "--settings",
+      '{"useG1Credits":false}',
+      "--sandbox",
+      "--disable-slash-commands",
+      "--output-format",
+      "stream-json",
+      ...(model ? ["--model", model] : []),
+      ...(session ? ["--conversation", session] : []),
+      "-p",
+      message,
+    ];
+    const resolved = resolveCommand("agy", args, env);
+    const child = spawn(resolved.file, resolved.args, {
+      env: resolved.env,
+      cwd: workDir,
+      windowsHide: true,
+      detached: process.platform !== "win32",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let buf = "",
+      err = "",
+      settled = false;
+    const killChild = () => {
+      if (!child?.pid) return;
+      if (process.platform === "win32")
+        spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+          windowsHide: true,
+        }).on("error", () => {
+          try {
+            child.kill();
+          } catch {}
+        });
+      else
+        try {
+          process.kill(-child.pid, "SIGTERM");
+        } catch {
+          try {
+            child.kill();
+          } catch {}
+        }
+    };
+    const onAbort = () => {
+      killChild();
+      finish(reject, Error("Cancelado por el usuario"));
+    };
+    const finish = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener?.("abort", onAbort);
+      fn(val);
+    };
+    if (signal) signal.addEventListener?.("abort", onAbort, { once: true });
+    const timer = setTimeout(() => {
+      killChild();
+      finish(reject, Error("Tiempo agotado esperando respuesta de Antigravity"));
+    }, 120000);
+    child.stderr
+      .setEncoding("utf8")
+      .on("data", (d) => (err = (err + d).slice(-2000)));
+    child.stdout.setEncoding("utf8").on("data", (d) => {
+      buf += d;
+      if (buf.length > 4e6) {
+        killChild();
+        return finish(reject, Error("Salida excesiva de Antigravity"));
+      }
+    });
+    child.on("error", (e) => {
+      finish(
+        reject,
+        Error(
+          e.code === "ENOENT"
+            ? "CLI de Antigravity no encontrada"
+            : "No se pudo iniciar Antigravity",
+        ),
+      );
+    });
+    child.on("close", (code) => {
+      if (settled) return;
+      try {
+        const parsed = require("./agy-result.cjs").readAgy(buf);
+        if (parsed.status !== "SUCCESS") {
+          const detail = sanitizeCliError(parsed.error || err);
+          return finish(
+            reject,
+            Error(
+              "Antigravity no completó la respuesta" +
+                (detail ? " · " + detail : ""),
+            ),
+          );
+        }
+        return finish(resolve, {
+          reply: String(parsed.response || "").trim(),
+          session:
+            typeof parsed.conversation_id === "string"
+              ? parsed.conversation_id
+              : session || "",
+          usage: parsed.usage || null,
+        });
+      } catch (parseErr) {
+        if (code === 0 && buf.trim() && !buf.trim().startsWith("{")) {
+          return finish(resolve, {
+            reply: buf.trim(),
+            session: session || "",
+            usage: null,
+          });
+        }
+        const detail = sanitizeCliError(err || parseErr?.message);
+        return finish(
+          reject,
+          Error(
+            "Antigravity no completó la respuesta" +
+              (detail ? " · " + detail : ""),
+          ),
+        );
+      }
+    });
+  });
+}
 module.exports = {
   providers,
   probe,
@@ -758,6 +995,7 @@ module.exports = {
   command,
   resolveCommand,
   askCodex,
+  askAgy,
   codexLimits,
   agyLimits,
   rpc,

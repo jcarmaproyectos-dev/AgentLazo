@@ -74,7 +74,7 @@
 }
 .alz-sk-board {
   display: grid;
-  grid-template-columns: minmax(135px, 0.85fr) minmax(205px, 2fr) minmax(
+  grid-template-columns: minmax(160px, var(--sk-left, 215px)) minmax(205px, 2fr) minmax(
       145px,
       1fr
     );

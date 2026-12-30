@@ -67,3 +67,12 @@ t.test('unknown presentation metadata stays inert in preview',test=>{
   const {s}=setup(test),p=s.previewBundle(gh(doc('argument-hint: Filename to inspect\n')));
   a.equal(p.risk.blockedNative,true);
 });
+t.test('rejects UNC paths and blocks zero-width or Bidi control characters',test=>{
+  const {s}=setup(test);
+  a.throws(()=>s.previewLocal('\\\\server\\share\\skill'));
+  a.throws(()=>createSkillStore('\\\\server\\share\\profile'));
+  a.throws(()=>s.previewBundle(gh(doc('description: Hidden\u202eText\n'))));
+  a.throws(()=>s.previewBundle(gh(doc('metadata:\n  author: "a\u200bb"\n'))));
+  const p=s.previewBundle(gh(doc('','Safe\u2066hidden\u2069text')));
+  a.equal(p.risk.blockedNative,true);
+});

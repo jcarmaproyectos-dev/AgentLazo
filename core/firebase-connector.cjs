@@ -5,17 +5,40 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {createHash}=require('node:crypto'),{execFile}=require('node:child_process'),{promisify}=require('node:util');
 const exec=promisify(execFile),TTL=120000;
 const isEmail=x=>typeof x==='string'&&x.length<=254&&/^[A-Za-z0-9][A-Za-z0-9._%+!-]*@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(x);
-const eq=(a,b)=>process.platform==='win32'?String(a).toLowerCase()===String(b).toLowerCase():a===b;
+const eq=(a,b)=>(process.platform==='win32'||process.platform==='darwin')?String(a).toLowerCase()===String(b).toLowerCase():a===b;
 function candidateFile(p,max){const st=fs.lstatSync(p);if(!st.isFile()||st.isSymbolicLink()||st.size>max)throw Error('Archivo CLI no admitido');return st;}
 function resolveFirebase({environment=process.env,platform=process.platform}={}){
- if(platform!=='win32')return null;
+ if(platform!=='win32'&&platform!=='darwin')return null;
  const byName=k=>Object.entries(environment).find(([name])=>name.toLowerCase()===k.toLowerCase())?.[1];
- const appdata=byName('APPDATA'),programfiles=byName('ProgramFiles');
- const dirs=[appdata&&path.join(appdata,'npm'),...(byName('PATH')||'').split(path.delimiter)].filter(d=>typeof d==='string'&&path.isAbsolute(d));
- const nodeDirs=[programfiles&&path.join(programfiles,'nodejs'),...dirs].filter(Boolean);
- const node=nodeDirs.map(d=>path.join(d,'node.exe')).find(p=>{try{candidateFile(p,256*1024*1024);return true;}catch{return false;}});
+ let node=null,moduleBases=[];
+ if(platform==='win32'){
+  const appdata=byName('APPDATA'),programfiles=byName('ProgramFiles');
+  const dirs=[appdata&&path.join(appdata,'npm'),...(byName('PATH')||'').split(path.delimiter).map(d=>d.trim().replace(/^"|"$/g,''))].filter(d=>typeof d==='string'&&path.isAbsolute(d));
+  const nodeDirs=[programfiles&&path.join(programfiles,'nodejs'),...dirs].filter(Boolean);
+  node=nodeDirs.map(d=>path.join(d,'node.exe')).find(p=>{try{candidateFile(p,256*1024*1024);return true;}catch{return false;}});
+  moduleBases=[...new Set(dirs)];
+ }else{
+  const home=byName('HOME')||os.homedir();
+  const pathDirs=(byName('PATH')||'').split(path.delimiter).map(d=>d.trim().replace(/^"|"$/g,'')).filter(d=>typeof d==='string'&&path.isAbsolute(d));
+  const nvmBins=[];
+  try{
+   const nvmRoot=path.join(home,'.nvm','versions','node');
+   if(fs.existsSync(nvmRoot)){
+    for(const v of fs.readdirSync(nvmRoot))if(/^v?\d+\.\d+\.\d+/.test(v))nvmBins.push(path.join(nvmRoot,v,'bin'));
+   }
+  }catch{}
+  const nodeDirs=[...new Set([...pathDirs,'/opt/homebrew/bin','/usr/local/bin',path.join(home,'.volta','bin'),...nvmBins])];
+  node=nodeDirs.map(d=>path.join(d,'node')).find(p=>{try{candidateFile(p,256*1024*1024);fs.accessSync(p,fs.constants.X_OK);return true;}catch{return false;}});
+  moduleBases=[...new Set([
+   '/opt/homebrew/lib',
+   '/usr/local/lib',
+   path.join(home,'.npm-global','lib'),
+   ...(node?[path.resolve(path.dirname(node),'..','lib')]:[]),
+   ...nodeDirs,
+  ])];
+ }
  if(!node)return null;
- for(const dir of [...new Set(dirs)])try{
+ for(const dir of moduleBases)try{
    const root=path.join(dir,'node_modules','firebase-tools'),pkgFile=path.join(root,'package.json'),script=path.join(root,'lib','bin','firebase.js');
    candidateFile(pkgFile,128*1024);candidateFile(script,256*1024);
    const pkgBytes=fs.readFileSync(pkgFile),pkg=JSON.parse(pkgBytes.toString('utf8'));
@@ -51,7 +74,7 @@ async function invokeFirebase(r,op,email){
 function parseLogin(raw){
  if(typeof raw!=='string'||raw.length>1024*1024)return {state:'unknown'};
  const lines=raw.replace(/\x1b\[[0-9;]*m/g,'').split(/\r?\n/).map(x=>x.trim());
- const accounts=lines.filter(x=>x.startsWith('Logged in as ')).map(x=>x.slice('Logged in as '.length));
+ const accounts=lines.filter(x=>x.startsWith('Logged in as ')).map(x=>x.slice('Logged in as '.length).replace(/\s+\(default\)$/i,'').trim());
  const no=lines.some(x=>x.includes('No authorized accounts, run "firebase login"'));
  if(accounts.length===1&&isEmail(accounts[0])&&!no)return {state:'session',email:accounts[0]};
  if(!accounts.length&&no)return {state:'no-session'};
@@ -60,12 +83,12 @@ function parseLogin(raw){
 function parseProjectCount(raw){
  if(typeof raw!=='string'||raw.length>1024*1024)throw Error('Respuesta inválida');
  const data=JSON.parse(raw);if(data?.status!=='success'||!Array.isArray(data.result)||data.result.length>1000)throw Error('Respuesta inválida');
- const ids=new Set();for(const p of data.result){if(!p||typeof p.projectId!=='string'||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(p.projectId)||ids.has(p.projectId))throw Error('Respuesta inválida');ids.add(p.projectId);}return ids.size;
+ const ids=new Set();for(const p of data.result){if(!p||typeof p.projectId!=='string'||!/^(?:[a-z0-9.-]+:)?[a-z0-9][a-z0-9-]{0,62}$/.test(p.projectId)||ids.has(p.projectId))throw Error('Respuesta inválida');ids.add(p.projectId);}return ids.size;
 }
 function mask(email){const [local,domain]=email.split('@');return `${local.slice(0,1)}***@${domain}`;}
 const unknown=reason=>({state:'unknown',reason});
 function createFirebaseConnector({resolve=resolveFirebase,invoke=invokeFirebase,confirm=async()=>false,now=Date.now,platform=process.platform}={}){
- const supported=resolve!==resolveFirebase||platform==='win32';
+ const supported=resolve!==resolveFirebase||platform==='win32'||platform==='darwin';
  let receipt=null,busy=false;
  const detect=()=>{if(!supported)return {state:'unsupported'};try{const r=resolve();return r?{state:'detected',version:r.version}:{state:'missing'};}catch{return unknown('detection_failed');}};
  const same=(a,b)=>a&&b&&a.fingerprint===b.fingerprint&&a.node===b.node&&a.script===b.script;

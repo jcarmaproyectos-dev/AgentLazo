@@ -1,3 +1,4 @@
+const revealOrbit=require("./orbit-helper.cjs");
 'use strict';
 const {chromium}=require('playwright'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const dist=path.resolve(__dirname,'../dist');
@@ -22,10 +23,10 @@ const server=http.createServer((req,res)=>{const u=new URL(req.url,'http://127.0
     default:return false;
   }}};
  });
- await page.goto('http://127.0.0.1:'+server.address().port);await page.getByRole('button',{name:'Panel',exact:true}).click();
- await page.getByRole('button',{name:'IA local',exact:true}).click();
+ await page.goto('http://127.0.0.1:'+server.address().port);await (await revealOrbit(page,'Agentes')).click();
+ await (await revealOrbit(page,'IA local')).click();
  await page.getByText(/Verificado ·/).waitFor();
- await page.getByText('Herramientas de lectura · desactivadas',{exact:true}).click();
+ await page.getByText('Herramientas · desactivadas',{exact:true}).click();
  assert.equal(await page.getByLabel('Espacio de herramientas').inputValue(),'');
  await page.getByLabel('Mensaje local').fill('Solo texto');
  await page.getByRole('button',{name:'Enviar',exact:true}).click();
@@ -34,6 +35,12 @@ const server=http.createServer((req,res)=>{const u=new URL(req.url,'http://127.0
  await page.getByLabel('Espacio de herramientas').selectOption('00000000-0000-4000-8000-000000000001');
  await page.getByLabel('Mensaje local').fill('Inspecciona fixture');
  await page.getByRole('button',{name:'Enviar',exact:true}).click();
+ await page.getByRole('button',{name:'Cerrar revisión',exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>window.__calls.filter(c=>c.op==='localStart').length),1);
+ await page.keyboard.press('Escape');
+ assert.equal(await page.getByLabel('Mensaje local').inputValue(),'Inspecciona fixture');
+ await page.getByRole('button',{name:'Enviar',exact:true}).click();
+ await page.getByRole('button',{name:'Continuar',exact:true}).click();
  await page.getByText('Actividad de herramientas (1)',{exact:true}).waitFor();
  await page.getByText('read_file',{exact:true}).waitFor();
  await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Guardar para Neon')).disabled);
@@ -43,3 +50,4 @@ const server=http.createServer((req,res)=>{const u=new URL(req.url,'http://127.0
  assert.equal(await page.getByLabel('Espacio de herramientas').inputValue(),'');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false);
  console.log('PASS 0.7 UI fixture: no implicit tool scope, explicit managed workspace ID, bounded receipts, fresh chat resets, no real model.');
 }finally{if(b)await b.close();server.close()}})().catch(e=>{console.error(e);process.exitCode=1});
+

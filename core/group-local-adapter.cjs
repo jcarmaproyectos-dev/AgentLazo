@@ -15,10 +15,28 @@ function createGroupLocalAdapter({engine,epoch,active,clock=Date.now}){
   if(!Array.isArray(ms)||!ms.length||ms.length>16||ms.at(-1)?.role!=='user')invalid();
   let total=0;for(const m of ms){if(!m||typeof m!=='object'||Array.isArray(m)||Object.keys(m).some(k=>!['role','content'].includes(k))||!['system','user','assistant'].includes(m.role)||typeof m.content!=='string')invalid();total+=Buffer.byteLength(m.content);if(total>MAX)invalid()}
  }
+ function truncateUtf8(str,maxBytes){
+  const normalized=str.replace(/\r\n/g,'\n');
+  const buf=Buffer.from(normalized,'utf8');
+  if(buf.length<=maxBytes)return {text:normalized,over:false};
+  let cut=maxBytes;
+  if(cut>0&&(buf[cut]&0xc0)===0x80){
+   let lead=cut-1;
+   while(lead>0&&(buf[lead]&0xc0)===0x80)lead--;
+   const b=buf[lead];
+   const len=b<0x80?1:(b&0xe0)===0xc0?2:(b&0xf0)===0xe0?3:(b&0xf8)===0xf0?4:1;
+   if(lead+len>maxBytes)cut=lead;
+  }else if(cut>0&&buf[cut-1]>=0xc0){
+   const b=buf[cut-1];
+   const len=(b&0xe0)===0xc0?2:(b&0xf0)===0xe0?3:(b&0xf8)===0xf0?4:1;
+   if(cut-1+len>maxBytes)cut=cut-1;
+  }
+  return {text:buf.subarray(0,cut).toString('utf8'),over:true};
+ }
  function sanitized(j,id,tools=false){
   if(!j||j.id!==id||!['running','cancelling','complete','cancelled','error'].includes(j.status))invalid();
-  const raw=typeof j.content==='string'?j.content:'',over=Buffer.byteLength(raw)>MAX;
-  const content=over?Buffer.from(raw).subarray(0,MAX).toString('utf8'):raw;
+  const raw=typeof j.content==='string'?j.content:'';
+  const {text:content,over}=truncateUtf8(raw,MAX);
   const metrics={};
   if(typeof j.metrics?.doneReason==='string'&&['stop','length'].includes(j.metrics.doneReason))metrics.doneReason=j.metrics.doneReason;
   for(const k of ['total_duration','load_duration','prompt_eval_count','prompt_eval_duration','eval_count','eval_duration','tokensPerSecond'])if(Number.isFinite(j.metrics?.[k])&&j.metrics[k]>=0)metrics[k]=j.metrics[k];

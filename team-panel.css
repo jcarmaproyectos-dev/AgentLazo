@@ -1,6 +1,6 @@
 .team-panel {
   display: grid;
-  grid-template-columns: minmax(180px, 232px) minmax(300px, 1fr) minmax(200px, 280px);
+  grid-template-columns: minmax(180px, var(--team-left, 232px)) minmax(300px, 1fr) minmax(200px, var(--team-right, 280px));
   grid-template-rows: 44px minmax(0, 1fr);
   height: 100%;
   max-height: 100%;
@@ -483,10 +483,14 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 0;
-  padding: 5px;
+  padding: 10px 12px;
   background: var(--bg);
-  font-size: 10px;
-  max-height: 100px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  min-height: 96px;
+  max-height: 260px;
   overflow: auto;
 }
 .team-form {
@@ -1454,4 +1458,445 @@
     grid-template-rows: 46px auto minmax(0, 1fr);
   }
   .shell .team-primary-nav button { min-height: 28px; padding-block: 3px; }
+}
+
+/* 1:1 direct chats, groups, archive & group management menu */
+.team-rooms-section {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.team-rooms-label {
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 4px 5px 1px;
+}
+.team-room-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.team-room-meta b,
+.team-room-meta small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin: 0;
+}
+.team-archived {
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.team-archived summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--muted);
+  padding: 2px 5px;
+}
+.team-archived-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.team-archived-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.team-archived-row button {
+  padding: 3px 7px !important;
+  width: auto !important;
+  font-size: 11px;
+}
+.team-direct-space {
+  font-size: 11px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--f);
+  max-width: 150px;
+}
+.team-group-menu {
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.team-group-menu-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.team-member-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 180px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.team-member-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  cursor: pointer;
+}
+.team-member-option .team-avatar {
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  max-width: 32px !important;
+  flex: 0 0 32px !important;
+  border-radius: 50% !important;
+}
+.team-member-option input[type="checkbox"] {
+  width: auto;
+  flex: none;
+}
+.team-danger-btn {
+  border-color: #d94c5f !important;
+  color: #d94c5f !important;
+}
+
+
+/* Auto-growing composer textarea */
+.team-composer textarea {
+  resize: none !important;
+  overflow-y: auto;
+  min-height: 40px;
+  max-height: 180px;
+  line-height: 1.45;
+}
+
+
+/* === Fix cabecera chat (avatar y badge nunca se parten ni aplastan) === */
+.team-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.team-heading-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.team-heading-title h2,
+.team-heading-title p {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.team-head-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+.team-head-meta .team-member-stack,
+.team-head-meta .team-avatar,
+.team-head-meta .team-head-count,
+.team-head-meta .team-status,
+.team-head-meta button,
+.team-head-meta select,
+.team-status {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.team-head-meta .team-direct-space {
+  max-width: 155px;
+}
+
+/* === Popover y modal moderno de Gestion de Grupo === */
+.team-group-anchor {
+  position: relative;
+  flex-shrink: 0;
+}
+.team-group-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.team-group-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 215px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.team-group-popover button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  justify-content: flex-start;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--f);
+}
+.team-group-popover button:hover {
+  background: var(--hover);
+  border-color: transparent;
+}
+.team-popover-sep {
+  height: 1px;
+  background: var(--line);
+  margin: 4px 6px;
+}
+.team-group-popover button.team-danger-item {
+  color: #f87171;
+}
+.shell.light .team-group-popover button.team-danger-item {
+  color: #b91c1c;
+}
+.team-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 11, 20, 0.58);
+  backdrop-filter: blur(4px);
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.team-modal-card {
+  width: min(460px, 100%);
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--f);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+.team-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.team-modal-head h3 {
+  font-size: 16px;
+  font-weight: 650;
+  margin: 0;
+}
+.team-modal-close {
+  padding: 5px;
+  border-radius: 8px;
+  background: transparent;
+  border-color: transparent;
+}
+.team-modal-body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.team-modal-copy {
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+  color: var(--muted);
+}
+.team-modal-body > label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.team-modal-body input[type="text"],
+.team-modal-body > label input {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--f);
+  font-size: 13.5px;
+}
+.team-member-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--muted);
+}
+.team-member-search input {
+  flex: 1;
+  border: none !important;
+  background: transparent !important;
+  padding: 8px 0 !important;
+  outline: none !important;
+  font-size: 13px;
+  color: var(--f);
+}
+.team-member-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.team-member-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.team-member-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  cursor: pointer;
+  transition: border-color 0.14s, background-color 0.14s;
+}
+.team-member-option:hover:not(.is-disabled) {
+  border-color: var(--accent);
+}
+.team-member-option.is-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+}
+.team-member-option.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.team-member-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.team-member-info b {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-member-info small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.team-member-option input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+  cursor: inherit;
+}
+.team-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 6px;
+  flex-wrap: wrap;
+}
+
+/* === Compositor compacto (2 filas finas, no tapa la respuesta) === */
+.shell:is(.light,.dark) .team-panel .team-composer-wrap {
+  padding: 6px 12px 10px;
+}
+.shell:is(.light,.dark) .team-panel .team-composer {
+  padding: 7px 10px 6px;
+  border-radius: 16px;
+  gap: 5px;
+}
+.team-composer-main {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.team-composer-main textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 30px !important;
+  max-height: 140px !important;
+  padding: 5px 6px !important;
+  border: none !important;
+  background: transparent !important;
+  outline: none !important;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+.shell:is(.light,.dark) .team-panel .team-composer .team-send-pill {
+  padding: 6px 13px !important;
+  border-radius: 10px;
+  font-size: 12.5px;
+  height: 32px;
+  flex-shrink: 0;
+}
+.team-composer-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  padding-top: 5px;
+}
+.team-inline-select {
+  height: 24px;
+  padding: 0 6px !important;
+  font-size: 11px !important;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--muted);
+  max-width: 145px;
+}
+
+
+.team-inspector-receipts {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.team-inspector-receipts .team-target {
+  padding: 6px 8px;
 }

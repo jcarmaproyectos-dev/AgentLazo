@@ -10,7 +10,7 @@ const id=x=>typeof x==='string'&&UUID.test(x);
 const rev=x=>Number.isSafeInteger(x)&&x>=1;
 const model=x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,179}$/.test(x)&&!x.includes('..');
 function canonical(p){return typeof p==='string'&&path.isAbsolute(p)&&path.resolve(p)===p&&path.normalize(p)===p&&p!==path.parse(p).root&&!p.startsWith('\\\\')&&!/[\x00-\x1f\x7f]/.test(p);}
-const samePath=(a,b)=>canonical(a)&&canonical(b)&&(process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b);
+const samePath=(a,b)=>canonical(a)&&canonical(b)&&((process.platform==='win32'||process.platform==='darwin')?a.toLowerCase()===b.toLowerCase():a===b);
 const absent=()=>Object.freeze({state:'none',scope:null});
 const unknown=()=>Object.freeze({state:'unknown',scope:null});
 function resolveHybridLane({coordinator,job,starting,projects}){

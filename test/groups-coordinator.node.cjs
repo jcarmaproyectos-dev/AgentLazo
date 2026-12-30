@@ -437,3 +437,19 @@ test('draining hybrid scope never re-enters eligible, even if readiness erroneou
  const f=fixture();let done=false;f.setHybrid('ready');f.setPoll(()=>done?{status:'cancelled'}:{status:'running'});f.setCancel(()=>{done=true});const p=await f.co.previewTurn(input('@local-one @codex synthetic')),t=await f.co.confirmTurn({previewId:p.previewId,digest:p.digest});await until(()=>f.co.activeHybridScope().state==='eligible');const scope=f.co.activeHybridScope().scope;
  f.setHybrid('draining');assert.deepEqual(f.co.activeHybridScope(),{state:'draining',scope});f.setHybrid('ready');assert.deepEqual(f.co.activeHybridScope(),{state:'draining',scope});await f.co.cancelTurn(t.turnId);await idle(f.co);
 });
+test('STOP during rejected late localAdapter.start releases lease when engine is idle',async()=>{
+ let rejectStart,entered;const seen=new Promise(r=>entered=r);
+ const f=fixture();f.setStart(()=>{entered();return new Promise((_,rej)=>rejectStart=rej);});
+ const p=await f.co.previewTurn(input('@local-one hi')),x=await f.co.confirmTurn({previewId:p.previewId,digest:p.digest});
+ await seen;await f.co.cancelTurn(x.turnId);
+ for(let i=0;i<100&&!f.records.some(r=>r.state==='interrupted');i++)await new Promise(r=>setImmediate(r));
+ assert.equal(f.co.isActive(),true);
+ rejectStart(Error('cancelled during preflight'));
+ await idle(f.co);
+ const t=await f.co.poll(x.turnId);assert.equal(t.active,false);assert.equal(f.co.isActive(),false);
+});
+test('size-capped normal completion (truncated=true, doneReason=stop) settles as partial size_limit',async()=>{
+ const f=fixture();f.setPoll(()=>({status:'complete',content:'Bounded response',truncated:true,metrics:{doneReason:'stop',eval_count:50}}));
+ const p=await f.co.previewTurn(input('@local-one hi')),x=await f.co.confirmTurn({previewId:p.previewId,digest:p.digest});await idle(f.co);
+ const t=await f.co.poll(x.turnId);assert.equal(t.targets[0].state,'partial');assert.equal(t.targets[0].reason,'size_limit');assert.equal(t.targets[0].text,'Bounded response');
+});

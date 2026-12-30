@@ -35,6 +35,8 @@ function packageNative(){
  const temp=path.join(scratch,filename),out=path.join(release,filename);
  if(process.platform==='darwin'){
   const bundle=path.join(sourceDir,'AgentLazo.app');
+  const check=spawnSync('/usr/bin/codesign',['--verify','--deep','--strict',bundle],{cwd:root,env,stdio:'ignore'});
+  if(check.status!==0)run('/usr/bin/codesign',['--force','--deep','--sign','-',bundle],env);
   run('/usr/bin/codesign',['--verify','--deep','--strict',bundle],env);
   run('/usr/bin/ditto',['-c','-k','--sequesterRsrc','--keepParent',bundle,temp],env);
  }else if(process.platform==='win32'){

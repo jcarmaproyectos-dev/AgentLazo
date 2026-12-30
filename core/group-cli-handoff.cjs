@@ -21,7 +21,7 @@ const cliEngine=e=>e==='codex'||e==='agy';
 const modelOk=m=>m===null||(typeof m==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,159}$/.test(m)&&!m.includes('..'));
 const CONTROL=/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069\r]/;
 const textOk=(s,chars,bytes)=>typeof s==='string'&&s.trim().length>0&&s.length<=chars&&Buffer.byteLength(s)<=bytes&&!CONTROL.test(s);
-const eqPath=(a,b)=>process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b;
+const eqPath=(a,b)=>(process.platform==='win32'||process.platform==='darwin')?a.toLowerCase()===b.toLowerCase():a===b;
 const canonicalPath=p=>typeof p==='string'&&path.isAbsolute(p)&&!p.startsWith('\\\\')&&eqPath(path.resolve(p),p);
 const ORIGIN_KEYS=['key','roomId','turnId','agentId','workspaceId','engine','model'];
 const RECEIPT_KEYS=[...ORIGIN_KEYS,'projectId','taskId','digest','status','createdAt'];
@@ -35,7 +35,7 @@ function sameOptionalCli(a,b,engine,model,aKey='cliConfig',bKey='cliConfig'){
 }
 function verifyConfiguredCli(classic,config,now){
  const minutes=classic.settings?.()?.minutes;
- ok(Number.isSafeInteger(minutes)&&minutes>=1&&minutes<=120,'Caducidad de capacidades no verificada');
+ ok(Number.isSafeInteger(minutes)&&minutes>=1&&minutes<=180,'Caducidad de capacidades no verificada');
  ok(verifyCliConfig(config,classic.get('provider',config.engine),now,minutes*120000)===true,'Capacidad de razonamiento no verificada');
 }
 function exactReceipt(r,keys,engine,model){
@@ -53,6 +53,8 @@ function createGroupCliHandoff({groups,workspaces,classic,pinRoot,assertRoot,san
  function originating(roomId,turnId,agentId,verifiedRoom){
   ok(uuid(roomId)&&uuid(turnId)&&uuid(agentId),'Identificador de traspaso no válido');
   const current=verifiedRoom??groups.readRoom(roomId),room=current.room;
+  ok(room.archivedAt===undefined,'La sala está archivada');
+  ok(room.workspaceId!==null,'Selecciona un espacio de trabajo vinculado a Git en esta conversación antes de preparar una tarea CLI');
   ok(room.id===roomId&&uuid(room.workspaceId)&&Number.isSafeInteger(room.revision)&&room.revision>=1&&Number.isSafeInteger(current.seq)&&current.seq>=0,'Sala no verificada');
   const turns=current.turns.filter(t=>t.id===turnId&&t.roomId===roomId);ok(turns.length===1,'Turno ajeno o inexistente');
   const turn=turns[0],targets=turn.targets.filter(t=>t.agentId===agentId);
@@ -70,7 +72,7 @@ function createGroupCliHandoff({groups,workspaces,classic,pinRoot,assertRoot,san
   // No stat/realpath of unrelated projects. Their stored roots are compared
   // lexically to an already pinned physical managed workspace.
   const matches=classic.all('project').filter(p=>plain(p)&&typeof p.root==='string'&&path.isAbsolute(p.root)&&eqPath(path.resolve(p.root),root));
-  ok(matches.length===1,'Vincula exactamente este espacio gestionado desde el panel clásico');
+  ok(matches.length===1,'Falta proyecto Git vinculado. Vincula el espacio de esta sala.');
   const project=matches[0];
   ok(canonicalPath(project.root)&&uuid(project.id)&&same(classic.get('project',project.id),project)&&textOk(project.name,100,300)&&!/[\\/]/.test(project.name)&&sanitizeGoal(project.name)===project.name,'Proyecto vinculado no verificado');
   return {root,pin,project:{id:project.id,name:project.name}};
@@ -201,6 +203,6 @@ function createGroupCliHandoff({groups,workspaces,classic,pinRoot,assertRoot,san
   }
   return rows;
  }
- return Object.freeze({preview,confirm,cancel,stop,listForRoom,ownsActivePreview:previewId=>typeof previewId==='string'&&active?.previewId===previewId,isActive:()=>Boolean(active)});
+ return Object.freeze({preview,confirm,cancel,stop,listForRoom,ownsActivePreview:previewId=>typeof previewId==='string'&&active?.previewId===previewId,isActive:()=>Boolean(active),hasPendingPreviews:()=>{prune();return previews.size>0;}});
 }
 module.exports={createGroupCliHandoff,GROUP_DRAFT_CRITERIA,sameOptionalCli,verifyConfiguredCli,exactReceipt};

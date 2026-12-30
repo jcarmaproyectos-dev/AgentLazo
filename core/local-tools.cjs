@@ -26,7 +26,7 @@ function isGroupReadToolSession(session){
  try{return plain(session)&&Reflect.ownKeys(session).length===3&&['definitions','execute','counts'].every(k=>own(Object.getOwnPropertyDescriptor(session,k)||{},'value'))&&typeof session.execute==='function'&&typeof session.counts==='function'&&exactDefinitionTree(session.definitions,groupReadToolDefinitions());}catch{return false;}
 }
 const same=(a,b)=>a.dev===b.dev&&a.ino===b.ino&&a.ino!==0n;
-const eqPath=(a,b)=>process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b;
+const eqPath=(a,b)=>(process.platform==='win32'||process.platform==='darwin')?a.toLowerCase()===b.toLowerCase():a===b;
 const changed=(a,b)=>!same(a,b)||a.size!==b.size||a.mtimeNs!==b.mtimeNs||a.ctimeNs!==b.ctimeNs;
 const bytes=x=>Buffer.byteLength(JSON.stringify(x),'utf8');
 const plain=x=>x!==null&&typeof x==='object'&&[null,Object.prototype].includes(Object.getPrototypeOf(x));
@@ -140,12 +140,12 @@ function createWorkspaceTools({root,rootPin,skillReference,signal,checkActive=()
      seen++;
      if(!validPart(e.name)||e.isSymbolicLink())continue;
      const child=ps.concat(e.name);
-     let kind;
+     let kind,size;
      try{
       if(e.isDirectory()){directory(child);kind='directory';}
-      else if(e.isFile()&&textName(e.name)){file(child);kind='file';}
+      else if(e.isFile()&&textName(e.name)){size=Number(file(child).st.size);kind='file';}
      }catch(err){if(err instanceof Denied&&err.code==='STOPPED')throw err;/* inaccessible entries omitted */}
-     if(kind){if(onEntry(child,kind)===false){truncated=true;return;}if(kind==='directory')visit(child);}
+     if(kind){if(onEntry(child,kind,size)===false){truncated=true;return;}if(kind==='directory')visit(child);}
      if(truncated)return;
     }
     truncated=true;
@@ -175,17 +175,23 @@ function createWorkspaceTools({root,rootPin,skillReference,signal,checkActive=()
    r.truncated=r.truncated||i<list.length;return r;
   }
   const query=args.query.toLowerCase(),r={ok:true,untrusted:true,matches:[],truncated:false};let scanned=0;
-  const inspect=(ps,kind)=>{
+  const inspect=(ps,kind,size)=>{
    if(kind!=='file')return true;
-   // Reserve worst-case file size before any read, avoiding unbounded work.
-   if(scanned+MAX_FILE>MAX_SCAN)return false;
-   scanned+=MAX_FILE;
+   // Reserve file size (bounded) before any read, avoiding unbounded work.
+   const reserve=Math.min(MAX_FILE,Math.max(1024,Number.isFinite(size)?size:MAX_FILE));
+   if(scanned+reserve>MAX_SCAN)return false;
+   scanned+=reserve;
    let t;try{t=read(ps).text;}catch(err){if(err instanceof Denied&&err.code==='STOPPED')throw err;return true;}
    const lines=t.split(/\r?\n/);
    for(let i=0;i<lines.length;i++){active();if(lines[i].toLowerCase().includes(query)&&!fits(r,'matches',{path:ps.join('/'),line:i+1,text:lines[i]}))return false;}
    return true;
   };
-  if(parts.length&&textName(parts.at(-1))){file(parts);if(!inspect(parts,'file'))r.truncated=true;}
+  let isDir=false;
+  if(parts.length){
+   try{directory(parts);isDir=true;}
+   catch(err){if(err instanceof Denied&&err.code==='STOPPED')throw err;}
+  }
+  if(parts.length&&!isDir&&textName(parts.at(-1))){const {st}=file(parts);if(!inspect(parts,'file',Number(st.size)))r.truncated=true;}
   else {const inc=scan(parts,inspect);r.truncated=r.truncated||inc;}
   return r;
  }

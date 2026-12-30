@@ -12,11 +12,18 @@ const defaults = {
   thresholds: [60, 30, 15, 5],
   preferred: "codex",
   theme: "light",
+  cliAuthorized: false,
+  lavaBg: true,
+  animations: true,
+  sendOnEnter: true,
+  density: "comfortable",
+  quietNotifications: true,
+  autoApproveTools: false,
 };
 const clean = (x) =>
   String(x ?? "")
     .replace(
-      /-----BEGIN [^-]+PRIVATE KEY-----[\s\S]*?(?:-----END [^-]+PRIVATE KEY-----|$)|\b(?:sk-|ghp_|github_pat_|AIza)[\w-]{12,}|(?:password|token|secret|api[_-]?key)\s*[:=]\s*\S+|Bearer\s+\S+/gi,
+      /-----BEGIN [^-]+PRIVATE KEY-----[\s\S]*?(?:-----END [^-]+PRIVATE KEY-----|$)|https?:\/\/[^\s/:]+:[^\s/@]+@|\b(?:sk-|nvapi-|gh[pousr]_|github_pat_|AIza)[\w-]{12,}|\bAKIA[A-Z0-9]{16}\b|(?:password|passwd|token|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|aws_secret_access_key)["']?\s*[:=]\s*["']?[^\s,;}{"']+|(?:Bearer|Basic)\s+[A-Za-z0-9+/=_.-]{8,}/gi,
       "[oculto]",
     )
     .slice(0, 12000);
@@ -322,7 +329,7 @@ async function guardedGit(guard,phase,cwd,...args){
 const guardedPathEqual=(a,b)=>{
   if(typeof a!=="string"||typeof b!=="string"||!path.isAbsolute(a)||!path.isAbsolute(b)||a.startsWith("\\\\")||/[\\/](\.|\.\.)(?:[\\/]|$)/.test(a))return false;
   const x=path.normalize(a),y=path.normalize(b);
-  return process.platform==="win32"?x.toLowerCase()===y.toLowerCase():x===y;
+  return (process.platform==="win32"||process.platform==="darwin")?x.toLowerCase()===y.toLowerCase():x===y;
 };
 const guardedUuid=x=>typeof x==="string"&&x.length===36&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(x);
 const gitHash=x=>typeof x==="string"&&(x.length===40||x.length===64)&&/^[a-f0-9]+$/i.test(x);

@@ -1,21 +1,24 @@
-import {useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {ShieldCheck,ArrowLeft,ExternalLink} from "lucide-react";
 
 type Result={state:"detected"|"missing"|"session"|"verified"|"no-session"|"cancelled"|"unknown"|"unsupported";version?:string;accountMasked?:string;checkedAt?:number;projects?:number};
 const empty={state:"unknown"} as const;
 export function FirebasePanel({onBack}:{onBack:()=>void}){
  const [result,setResult]=useState<Result|null>(null),[version,setVersion]=useState<string|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState("");
+ const alive=useRef(true);
+ useEffect(()=>()=>{alive.current=false;},[]);
  const call=(op:string,x:Record<string,string>={})=>window.bridge.call(op,x);
  async function check(op:"firebaseDetect"|"firebaseSession"|"firebaseVerify"){
   if(busy)return;setBusy(true);setNotice("");
   try{const r=await call(op) as Result;
    if(!r||!["detected","missing","session","verified","no-session","cancelled","unknown","unsupported"].includes(r.state))throw Error();
+   if(!alive.current)return;
    if(op==="firebaseDetect")setVersion(r.state==="detected"&&typeof r.version==="string"?r.version:null);
    setResult(r);
-  }catch{setResult(empty);}finally{setBusy(false);}
+  }catch{if(alive.current){if(op==="firebaseDetect")setVersion(null);setResult(empty);}}finally{if(alive.current)setBusy(false);}
  }
- async function guide(){if(busy)return;setBusy(true);try{await call("download",{id:"firebase"});setNotice("Guía oficial abierta. Inicia sesión tú en la CLI.");}catch{setNotice("No se pudo abrir la guía oficial.");}finally{setBusy(false);}}
- async function copy(){if(busy)return;setBusy(true);try{await call("firebaseCopyLogin");setNotice("Comando copiado. Pégalo en tu propia Terminal o PowerShell.");}catch{setNotice("No se pudo copiar. Escribe firebase login en tu terminal.");}finally{setBusy(false);}}
+ async function guide(){if(busy)return;setBusy(true);try{await call("download",{id:"firebase"});if(alive.current)setNotice("Guía oficial abierta. Inicia sesión tú en la CLI.");}catch{if(alive.current)setNotice("No se pudo abrir la guía oficial.");}finally{if(alive.current)setBusy(false);}}
+ async function copy(){if(busy)return;setBusy(true);try{await call("firebaseCopyLogin");if(alive.current)setNotice("Comando copiado. Pégalo en tu propia Terminal o PowerShell.");}catch{if(alive.current)setNotice("No se pudo copiar. Escribe firebase login en tu terminal.");}finally{if(alive.current)setBusy(false);}}
  const state=result?.state;
  return <div className="alz-firebase-connector">
    <div className="alz-sk-kicker"><ShieldCheck size={14}/> Servicios y cuentas</div>
@@ -36,7 +39,7 @@ export function FirebasePanel({onBack}:{onBack:()=>void}){
    </article>
    <article className="alz-sk-directory-card"><h4>3. Verifica el acceso</h4><p>Consulta exclusivamente cuántos proyectos son accesibles desde la cuenta CLI seleccionada, con una autorización independiente. No lee contenidos ni despliega.</p>
      {state==="session"&&<p role="status">Cuenta CLI detectada: {result?.accountMasked}. Acceso remoto no verificado.</p>}
-     {state==="verified"&&<p role="status">Acceso verificado: {result?.projects} proyectos accesibles. Cuenta: {result?.accountMasked}. Comprobado a las {new Date(result?.checkedAt||0).toLocaleTimeString("es")}.</p>}
+     {state==="verified"&&<p role="status">Acceso verificado: {result?.projects} proyectos accesibles. Cuenta: {result?.accountMasked}.{typeof result?.checkedAt==="number"&&Number.isFinite(result.checkedAt)&&result.checkedAt>0?" Comprobado a las "+new Date(result.checkedAt).toLocaleTimeString("es")+".":""}</p>}
      {state==="cancelled"&&<p role="status">Autorización cancelada.</p>}
      {state==="no-session"&&<p role="status">No hay una cuenta CLI autorizada. Inicia sesión en tu terminal.</p>}
      {state==="unknown"&&<p role="alert">No se pudo verificar el estado. Comprueba la instalación o vuelve a consultar la sesión.</p>}

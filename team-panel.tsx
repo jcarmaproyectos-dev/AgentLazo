@@ -1,6 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {usePanelAlerts} from "./notifications";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { LocalMarkdown } from "./local-markdown";
 import { BrowserPanel } from "./browser-panel";
+import { GroupArtifactsView, GroupArtifactDetail, type GroupArtifact } from "./group-artifacts-panel";
 import {
   AtSign,
   Plus,
@@ -14,10 +16,18 @@ import {
   LayoutDashboard, Bot, FolderGit2, Columns3, History, ChartNoAxesCombined, Settings, Cpu, BookOpen,
   Square,
   Globe,
+  Pencil,
+  Archive,
+  Trash2,
+  Search,
+  X,
+  ChevronDown,
 } from "lucide-react";
 import "./team-panel.css";
 import "./conversation-messages.css";
 
+import { Orbit } from "./orbit";
+import { ResizeHandle, usePaneWidth } from "./resize-handle";
 type Engine = "ollama" | "codex" | "agy";
 type TeamMode = "serial" | "parallel";
 type TeamPolicy = {
@@ -453,9 +463,13 @@ type Room = {
   id: string;
   revision: number;
   title: string;
-  workspaceId: string;
+  workspaceId: string | null;
   participantIds: string[];
   createdAt: number;
+  kind?: "group" | "direct";
+  directAgentId?: string;
+  archivedAt?: number;
+  memberSince?: Record<string, number>;
 };
 type Handoff = {
   turnId: string;
@@ -714,8 +728,14 @@ function SkillBadge({ value }: { value?: SkillMeta }) {
     </small>
   ) : null;
 }
-type Catalog = {
+export type LocalCache = {
+  models: { name: string; size?: number; digest?: string }[];
+  status?: "available" | "unavailable" | "unknown";
+  observedAt?: number | null;
+};
+export type Catalog = {
   local: { name: string; size?: number; digest?: string }[];
+  localStatus?: "available" | "unavailable" | "unknown";
   cli: {
     engine: Engine;
     models: string[];
@@ -779,7 +799,7 @@ const stateLabel = (v?: string) =>
     cancelled: "Cancelada",
     interrupted: "Interrumpida",
     rejected: "Rechazada",
-    cli_pending: "CLI pendiente · no enviado",
+    cli_pending: "Pendiente de envío",
   })[v || ""] ||
   v ||
   "Sin estado";
@@ -860,7 +880,10 @@ const isRoom = (r: any): r is Room =>
   typeof r.id === "string" &&
   typeof r.title === "string" &&
   typeof r.revision === "number" &&
-  typeof r.workspaceId === "string" &&
+  (r.workspaceId === null || typeof r.workspaceId === "string") &&
+  (r.kind === undefined || r.kind === "group" || r.kind === "direct") &&
+  (r.directAgentId === undefined || typeof r.directAgentId === "string") &&
+  (r.archivedAt === undefined || typeof r.archivedAt === "number") &&
   Array.isArray(r.participantIds) &&
   r.participantIds.every((x: unknown) => typeof x === "string");
 const isTurn = (t: any): t is Turn =>
@@ -915,11 +938,26 @@ export function TeamPanel({
   active,
   openClassic,
   openClassicTask,
+  cachedCli,
+  cachedLocal,
+  cliAuthorized = false,
+  sendOnEnter = true,
+  autoApproveTools = false,
 }: {
   active: boolean;
   openClassic: (index: number) => void;
   openClassicTask?: (id: string) => void | Promise<void>;
+  cachedCli?: Catalog["cli"];
+  cachedLocal?: LocalCache;
+  cliAuthorized?: boolean;
+  sendOnEnter?: boolean;
+  autoApproveTools?: boolean;
 }) {
+  const [localAutoApprove, setLocalAutoApprove] = useState(false);
+  const effectiveAutoApprove = autoApproveTools || localAutoApprove;
+  const [leftWidth, setLeftWidth, resetLeft] = usePaneWidth("agentlazo.width.team.left", 232, 180, 380);
+  const [rightWidth, setRightWidth, resetRight] = usePaneWidth("agentlazo.width.team.right", 280, 200, 420);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const [agents, setAgents] = useState<Agent[]>([]),
     [rooms, setRooms] = useState<Room[]>([]),
     [spaces, setSpaces] = useState<Space[]>([]),
@@ -955,7 +993,22 @@ export function TeamPanel({
     [err, setErr] = useState(""),
     [notice, setNotice] = useState(""),
     [teamPolicy, setTeamPolicy] = useState<TeamPolicy>();
+  const alerts=usePanelAlerts(active,"Equipo",err,notice);
   const [browserOpen, setBrowserOpen] = useState(false);
+  const [roomView,setRoomView]=useState<"chat"|"files">("chat");
+  const [artifact,setArtifact]=useState<GroupArtifact>();
+  const [artifactCount,setArtifactCount]=useState<number>();
+  const [originSeq,setOriginSeq]=useState<number>();
+  const [groupMenuOpen, setGroupMenuOpen] = useState(false);
+  const [groupMenuMode, setGroupMenuMode] = useState<"menu" | "rename" | "members" | "delete">("menu");
+  const [renameDraft, setRenameDraft] = useState("");
+  const [memberSearch, setMemberSearch] = useState("");
+  const [memberSelection, setMemberSelection] = useState<string[]>([]);
+  useEffect(() => {
+    setGroupMenuOpen(false);
+    setGroupMenuMode("menu");
+    setRoomView("chat");setArtifact(undefined);setArtifactCount(undefined);setOriginSeq(undefined);
+  }, [room?.room.id]);
   useEffect(() => {
     if (!active) setBrowserOpen(false);
   }, [active]);
@@ -967,6 +1020,17 @@ export function TeamPanel({
   previewRef.current = preview;
   handoffRef.current = handoffPreview;
   const pendingReview = !!preview || !!handoffPreview;
+  const showArtifacts=roomView==="files"&&!!room&&!newRoom&&!pendingReview;
+  useLayoutEffect(()=>{
+    if(showArtifacts||originSeq===undefined||!stream.current)return;
+    const pane=stream.current;
+    const frame=requestAnimationFrame(()=>{
+      const row=pane.querySelector<HTMLElement>('[data-message-seq="'+originSeq+'"]');
+      if(row){row.scrollIntoView({block:"center"});row.classList.add("artifact-origin-highlight");followLatest.current=false;}
+      setOriginSeq(undefined);
+    });
+    return()=>cancelAnimationFrame(frame);
+  },[showArtifacts,originSeq]);
   const lastView = useRef<{ room: string; seq: number } | null>(null);
   const followLatest = useRef(true);
   const chosen = agents.find((a) => a.id === profile),
@@ -1131,7 +1195,7 @@ export function TeamPanel({
       (s) => s.id === id && s.integrity === "verified",
     );
     setSkillChoice(
-      a && room
+      a && room && room.room.workspaceId
         ? { id: a.id, digest: a.digest, workspaceId: room.room.workspaceId }
         : undefined,
     );
@@ -1148,7 +1212,7 @@ export function TeamPanel({
       (a) => a.id === id && a.integrity === "verified",
     );
     setCliSkillChoice(
-      found && room
+      found && room && room.room.workspaceId
         ? {
             id: found.id,
             digest: found.digest,
@@ -1222,7 +1286,7 @@ export function TeamPanel({
     try {
       await fn(ok);
     } catch (e) {
-      if (ok()) setErr(e instanceof Error ? e.message : String(e));
+      if (ok()) setErr((e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method ['"]bridge['"]:\s*(?:Error:\s*)?/,""));
     } finally {
       if (ok()) {
         lock.current = false;
@@ -1500,6 +1564,88 @@ export function TeamPanel({
       }
     });
   }
+  function openDirectChat(agentId: string) {
+    if (groupOrClassicActive || pendingReview || !agentId) return;
+    void action("Abriendo chat individual…", async (ok) => {
+      const dr = await ipc("groupsDirectOpen", { agentId });
+      if (!isRoom(dr)) throw Error("Chat individual no verificado");
+      const [l, data] = await Promise.all([loadLists(), loadRoom(dr.id)]);
+      if (ok()) {
+        applyLists(l);
+        setRoom(data);
+        setHandoffUnverified(false);
+        setNewRoom(false);
+        setSkillChoice(undefined);
+        setToolChoice(undefined);
+        setCliSkillChoice(undefined);
+        setSkillHelp(false);
+        setDraft("");
+      }
+    });
+  }
+  function updateCurrentRoom(patch: Record<string, unknown>, okNotice: string, closeMenu = true) {
+    if (!room || groupOrClassicActive || pendingReview) return;
+    const rid = room.room.id;
+    const expectedRevision = room.room.revision;
+    void action("Actualizando conversación…", async (ok) => {
+      const updated = await ipc("groupsRoomUpdate", { id: rid, expectedRevision, patch });
+      if (!isRoom(updated)) throw Error("Actualización no verificada");
+      const [l, data] = await Promise.all([loadLists(), loadRoom(rid)]);
+      if (ok()) {
+        applyLists(l);
+        setRoom(data);
+        if (closeMenu) {
+          setGroupMenuOpen(false);
+          setGroupMenuMode("menu");
+        }
+        setNotice(okNotice);
+      }
+    });
+  }
+  function archiveRoomById(targetRoom: Room, archived: boolean) {
+    if (groupOrClassicActive || pendingReview) return;
+    void action(archived ? "Archivando conversación…" : "Restaurando conversación…", async (ok) => {
+      const updated = await ipc("groupsRoomUpdate", {
+        id: targetRoom.id,
+        expectedRevision: targetRoom.revision,
+        patch: { archived },
+      });
+      if (!isRoom(updated)) throw Error("Cambio de archivo no verificado");
+      const l = await loadLists();
+      if (!ok()) return;
+      applyLists(l);
+      if (room?.room.id === targetRoom.id && archived) {
+        setRoom(undefined);
+        setGroupMenuOpen(false);
+        setGroupMenuMode("menu");
+      } else if (room?.room.id === targetRoom.id) {
+        setRoom(await loadRoom(targetRoom.id));
+      }
+      setNotice(archived ? "Conversación archivada. Puedes restaurarla desde Archivadas." : "Conversación restaurada.");
+    });
+  }
+  function deleteCurrentGroup() {
+    if (!room || room.room.kind === "direct" || groupOrClassicActive || pendingReview) return;
+    const targetRoom = room.room;
+    void action("Eliminando grupo…", async (ok) => {
+      const res = await ipc("groupsRoomDelete", {
+        id: targetRoom.id,
+        expectedRevision: targetRoom.revision,
+      });
+      if (res === false) {
+        if (ok()) setNotice("Eliminación cancelada.");
+        return;
+      }
+      const l = await loadLists();
+      if (ok()) {
+        applyLists(l);
+        setRoom(undefined);
+        setGroupMenuOpen(false);
+        setGroupMenuMode("menu");
+        setNotice("Grupo eliminado. Perfiles, espacios y otros chats intactos.");
+      }
+    });
+  }
   function createSpace() {
     if (groupOrClassicActive || pendingReview) return;
     void action("Creando espacio…", async (ok) => {
@@ -1524,8 +1670,26 @@ export function TeamPanel({
       )
         throw Error("Catálogo no verificado");
       if (ok()) {
-        setCatalog(c);
-        setNotice("Catálogo consultado. No se ha iniciado inferencia.");
+        const localStatus =
+          c.localStatus === "available" || c.localStatus === "unavailable" || c.localStatus === "unknown"
+            ? c.localStatus
+            : c.local.length
+              ? "available"
+              : "unknown";
+        setCatalog({ ...c, localStatus });
+        setNotice(
+          localStatus === "unavailable"
+            ? "Catálogo consultado, pero Ollama no responde en 127.0.0.1:11434."
+            : c.local.length > 0
+              ? "Catálogo consultado (" +
+                c.local.length +
+                " modelo" +
+                (c.local.length === 1 ? "" : "s") +
+                " local" +
+                (c.local.length === 1 ? "" : "es") +
+                " en Ollama). No se ha iniciado inferencia."
+              : "Catálogo consultado. No se encontraron modelos locales en Ollama.",
+        );
       }
     });
   }
@@ -1710,6 +1874,7 @@ export function TeamPanel({
         }
         setCliInfo(latest);
       }
+      const isNewProfile = !old;
       const r = old
         ? await ipc("groupsAgentUpdate", {
             id: old.id,
@@ -1747,7 +1912,7 @@ export function TeamPanel({
         applyLists(l);
         setProfile(r.id);
         setEditing(false);
-        setNotice("Perfil guardado, sin iniciar ningún agente.");
+        setNotice(isNewProfile ? "Perfil y chat 1:1 creados, sin iniciar ningún agente." : "Perfil guardado, sin iniciar ningún agente.");
       }
     });
   }
@@ -1826,7 +1991,7 @@ export function TeamPanel({
             !p.recipients.some((r: any) => r?.engine === "ollama")
           : p.skillReference != null) ||
         (tools
-          ? !checkedToolScope(
+          ? !room.room.workspaceId || !checkedToolScope(
               p.toolScope,
               tools.id,
               room.room.workspaceId,
@@ -1857,6 +2022,95 @@ export function TeamPanel({
         );
     });
   }
+  function sendDirect() {
+    if (!room || !draft.trim() || pendingReview || !teamPolicy || groupOrClassicActive) return;
+    const text = draft.trim();
+    const rid = room.room.id;
+    const rev = room.room.revision;
+    const selected = skillChoice ? chosenSkill : undefined;
+    const tools = toolChoice ? selectedTool : undefined;
+    const workspaceName = spaces.find((s) => s.id === room.room.workspaceId)?.name;
+    void action("Enviando mensaje…", async (ok) => {
+      if (tools && !effectiveAutoApprove && alerts) {
+        const proceed = await alerts.review({
+          kind: "local",
+          who: tools.label || "Agente local",
+          title: "¿Permitir la lectura del espacio en este turno?",
+          goal: text,
+          rows: [
+            ["Espacio", workspaceName || "Espacio gestionado"],
+            ["Herramientas", "Listar, leer y buscar texto (solo lectura)"],
+            ["Límite", "6 operaciones · 12 KiB"],
+          ],
+          note: "Sin escritura, red ni terminal. Esta es la única confirmación para este envío.",
+          rememberLabel: "Aceptar automáticamente futuras solicitudes de lectura y advertencias",
+          onRemember: (yes) => {
+            if (yes) {
+              setLocalAutoApprove(true);
+              void ipc("setAutoApproveTools", { enabled: true }).catch(() => {});
+            }
+          },
+        });
+        if (!proceed || !ok()) return;
+      }
+      const p: any = await ipc("groupsTurnPreview", {
+        roomId: rid,
+        text,
+        expectedRoomRevision: rev,
+        ...(selected ? { skillId: selected.id } : {}),
+        ...(tools ? { toolAgentId: tools.id } : {}),
+      });
+      if (!p || typeof p.previewId !== "string" || typeof p.digest !== "string") {
+        throw Error("No se pudo preparar el envío.");
+      }
+      const turn: any = await ipc("groupsTurnConfirm", {
+        previewId: p.previewId,
+        digest: p.digest,
+      });
+      if (!isTurn(turn) || turn.roomId !== rid) {
+        if (typeof p.previewId === "string") void ipc("groupsPreviewCancel", { previewId: p.previewId }).catch(() => {});
+        throw Error("No se pudo confirmar el envío.");
+      }
+      const data = await loadRoom(rid);
+      if (ok()) {
+        setDraft("");
+        setPreview(undefined);
+        setRoom(data);
+        setNotice("");
+      }
+    });
+  }
+  function authorizeCliFromProfile() {
+    void action("Autorizando CLIs y cargando modelos…", async (ok) => {
+      await ipc("setCliAuthorization", { authorized: true });
+      await new Promise((r) => setTimeout(r, 400));
+      const cat = await ipc("groupsCatalog");
+      if (ok() && cat && typeof cat === "object") {
+        setCatalog(cat as Catalog);
+        setNotice("CLIs autorizadas. Actualizando modelos y cuotas…");
+      }
+    });
+  }
+  useLayoutEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(Math.max(el.scrollHeight, 40), 180) + "px";
+  }, [draft]);
+  function quickSetup() {
+    void action("Preparando tus agentes detectados…", async (ok) => {
+      await ipc("setCliAuthorization", { authorized: true }).catch(() => {});
+      const res: any = await ipc("groupsQuickSetup", {});
+      const l = await loadLists();
+      if (!ok()) return;
+      applyLists(l);
+      if (res?.firstRoomId) {
+        const data = await loadRoom(res.firstRoomId);
+        if (ok()) setRoom(data);
+      }
+      setNotice(res?.created ? "Agentes preparados y listos para chatear." : "Tus agentes ya están configurados.");
+    });
+  }
   function cancelPreview() {
     if (!preview) return;
     void action("Cancelando vista previa…", async (ok) => {
@@ -1879,6 +2133,15 @@ export function TeamPanel({
       return;
     }
     void action("Esperando confirmación nativa…", async (ok) => {
+      if (alerts && p.toolScope) {
+        const scope=p.toolScope;
+        const who=p.recipients.find(a=>a.agentId===scope.agentId)?.label||"Agente local";
+        const proceed=await alerts.review({kind:"local",who,title:"¿Permitir la lectura del espacio?",goal:p.text,
+          rows:[["Espacio",scope.workspaceName],["Herramientas",scope.toolNames.join(", ")],["Límite",scope.maxCalls+" operaciones · "+scope.maxBytes+" bytes"],["Alcance","Solo este turno"]],
+          note:"Sin escritura, red ni terminal. El agente puede citar fragmentos en la sala. Revisa todos los destinatarios en la confirmación nativa."});
+        if(!proceed||!ok())return;
+        if(previewRef.current!==p||Date.now()>=p.expiresAt)throw Error("La revisión ha cambiado o ha caducado. Prepara otra.");
+      }
       let t: unknown;
       try {
         t = await ipc("groupsTurnConfirm", {
@@ -2008,6 +2271,21 @@ export function TeamPanel({
       }
     });
   }
+  function linkRoomWorkspace() {
+    if (!room?.room.workspaceId || room.room.archivedAt || pendingReview || groupOrClassicActive) return;
+    const rid=room.room.id, wid=room.room.workspaceId, revision=room.room.revision;
+    void action("Vinculando espacio local.", async (ok) => {
+      const result=await ipc("groupsWorkspaceLink",{roomId:rid,expectedRevision:revision});
+      if(!ok())return;
+      if(result?.status==="cancelled"){setNotice("Vinculación cancelada. No se preparó ninguna tarea.");return;}
+      if(result?.status!=="linked"||result.workspaceId!==wid||typeof result.projectId!=="string")throw Error("No se pudo verificar el vínculo del espacio.");
+      const data=await loadRoom(rid);
+      if(!ok())return;
+      setRoom(data);setHandoffLinkHelp(false);
+      setNotice("Espacio vinculado. Ya puedes preparar la tarea.");
+    });
+  }
+
   function prepareHandoff(turn: Turn, target: Target) {
     if (
       !room ||
@@ -2246,6 +2524,7 @@ export function TeamPanel({
     const ids = executionIds(turn, t, h);
     const hybridRun = teamPolicy?.localActive === 1 || inFlight.length > 0;
     void action("Esperando autorización nativa de ejecución…", async (ok) => {
+      if (alerts && h.taskId && (!(await alerts.task(h.taskId)) || !ok())) return;
       if (
         hybridRun &&
         !(await checkFreshHybrid(ids.roomId, ids.turnId, ids.agentId, ok))
@@ -2431,7 +2710,7 @@ export function TeamPanel({
             ) : (
               <>
                 <small>
-                  CLI pendiente: prepara solo una tarea local, sin contactar al
+                  Pendiente de envío: prepara solo una tarea local, sin contactar al
                   proveedor.
                 </small>
                 <label className="team-skill-choice team-cli-skill">
@@ -2503,11 +2782,43 @@ export function TeamPanel({
       }
     });
   }
+  // The main-process snapshot already refreshes cached CLI metadata; do not
+  // launch CLI checks or inference simply to render a profile selector.
+  const cliRows = cachedCli !== undefined
+    ? (Array.isArray(cachedCli) ? cachedCli : [])
+    : (catalog?.cli ?? room?.cachedCli ?? []);
+  function cliRecord(engine: Engine) {
+    const matches = cliRows.filter((c) => c && c.engine === engine);
+    const c = matches.length === 1 ? matches[0] : undefined;
+    if (!c || !Array.isArray(c.models)) return undefined;
+    const models = c.models.filter((m) =>
+      typeof m === "string" && m.length > 0 && m.length <= 180 && !/[\x00-\x1f\x7f]/.test(m)
+    ).slice(0,100);
+    const quotaVerified = c.status === "cached" &&
+      typeof c.quota === "number" && Number.isFinite(c.quota) && c.quota >= 0 && c.quota <= 100 &&
+      typeof c.observedAt === "number" && Number.isFinite(c.observedAt) && c.observedAt > 0 && c.observedAt <= Date.now();
+    return {models, quota: quotaVerified ? c.quota : null};
+  }
+  function cliOption(engine: "codex" | "agy") {
+    const label = engine === "codex" ? "Codex" : "Antigravity";
+    const c = cliRecord(engine);
+    if (c?.quota != null)
+      return label + " · cuota " + c.quota.toLocaleString("es-ES",{maximumFractionDigits:2}) + "% (caché)";
+    return label + (c?.models.length ? " · cuota sin verificar" : " · sin comprobar");
+  }
+  const localRows = catalog
+    ? catalog.local
+    : Array.isArray(cachedLocal?.models)
+      ? cachedLocal.models.filter((m) => m && typeof m.name === "string")
+      : [];
+  const localStatus: "available" | "unavailable" | "unknown" = catalog
+    ? (catalog.localStatus ?? (catalog.local.length ? "available" : "unknown"))
+    : (cachedLocal?.status ?? (localRows.length ? "available" : "unknown"));
   const modelOptions =
     agentDraft.engine === "ollama"
-      ? catalog?.local.map((m) => m.name) || []
-      : catalog?.cli.find((c) => c.engine === agentDraft.engine)?.models || [];
-  const cachedQuota = (room?.cachedCli ?? catalog?.cli)?.find(
+      ? localRows.map((m) => m.name)
+      : cliRecord(agentDraft.engine)?.models || [];
+  const cachedQuota = cliRows.find(
     (c) =>
       c.engine === chosen?.engine &&
       c.status === "cached" &&
@@ -2527,21 +2838,9 @@ export function TeamPanel({
         : []),
     ]),
   ];
-  const classic = [
-    "Panel",
-    "Agentes",
-    "Proyectos",
-    "Tareas",
-    "Historial",
-    "Analíticas",
-    "Ajustes",
-    "IA local",
-    "Skills",
-    "Espacios",
-  ];
   if (!active) return null;
   return (
-    <div className="team-panel">
+    <div className="team-panel" style={{"--team-left": leftWidth + "px", "--team-right": rightWidth + "px"} as CSSProperties}>
       <div className="team-global">
         <div className="team-brand">
           <img src="./agentlazo-logo.svg" alt="" width={32} height={32} />
@@ -2550,7 +2849,7 @@ export function TeamPanel({
           </b>
           <small>STUDIO</small>
         </div>
-        <div className="team-global-sub">Equipo · Conversaciones</div>
+        <div className="team-global-sub">Inicio · Conversaciones</div>
         <div className="team-policy">
           <select
             aria-label="Modo de ejecución del equipo"
@@ -2592,6 +2891,7 @@ export function TeamPanel({
             <RefreshCw size={13} />
           </button>
         </div>
+        {alerts?.bell}
         <button
           className="team-browser-button"
           onClick={() => setBrowserOpen(true)}
@@ -2601,44 +2901,11 @@ export function TeamPanel({
         </button>
         <span className="team-global-badge">Local · CLI individual</span>
       </div>
-      <nav className="team-primary-nav" aria-label="Navegación principal">
-        {[
-          { index: 10, label: "Equipo", Icon: Users },
-          { index: 0, label: classic[0], Icon: LayoutDashboard },
-          { index: 9, label: classic[9], Icon: Layers },
-          { index: 3, label: classic[3], Icon: Columns3 },
-          { index: 7, label: classic[7], Icon: Cpu },
-          { index: 1, label: classic[1], Icon: Bot },
-          { index: 8, label: classic[8], Icon: BookOpen },
-          { index: 2, label: classic[2], Icon: FolderGit2 },
-          { index: 4, label: classic[4], Icon: History },
-          { index: 5, label: classic[5], Icon: ChartNoAxesCombined },
-          { index: 6, label: classic[6], Icon: Settings },
-        ].map(({ index, label, Icon }) => (
-          <button
-            key={index}
-            aria-current={index === 10 ? "page" : undefined}
-            title={index === 1 ? "Conectar agentes" : label}
-            disabled={index !== 10 && (pendingReview ||
-              (groupOrClassicActive && [1, 2, 6, 7, 8, 9].includes(index)))}
-            onClick={() => { if (index !== 10) openClassic(index); }}
-          >
-            <Icon size={15} aria-hidden="true">
-              {Icon === Columns3 && <>
-                <rect className="alz-ticket" x="4" y="6" width="4" height="7" rx="1" fill="currentColor" stroke="none" />
-                <path className="alz-done" d="M6 12l4 4 8-9" />
-              </>}
-              {Icon === Cpu && <path className="alz-scan" d="M12 7v10" />}
-              {Icon === ChartNoAxesCombined && <circle className="alz-dot" cx="2" cy="15" r="2.5" fill="currentColor" stroke="none" />}
-              {Icon === BookOpen && [0, 1].map(leaf => (
-                <path key={leaf} className="alz-leaf" d="M12 5Q15 1 21 3V18Q15 17 12 21Z" />
-              ))}
-            </Icon>
-            <span>{label}</span>
-          </button>
-        ))}
-      </nav>
+      <Orbit page={10} go={openClassic} disabled={i=>i!==10&&(pendingReview||
+          (groupOrClassicActive && [1,2,6,7,8,9].includes(i)))}/>
+
       <div className="team-sidebar">
+        <ResizeHandle side="left" label="Redimensionar conversaciones" onDelta={(dx) => setLeftWidth(leftWidth + dx)} onReset={resetLeft} />
         <div className="team-kicker">Espacios de trabajo</div>
         <button
           className="team-primary team-new"
@@ -2653,21 +2920,82 @@ export function TeamPanel({
           Nueva sala
         </button>
         <div className="team-kicker">
-          Conversaciones <span>{rooms.length}</span>
+          Conversaciones <span>{rooms.filter((r) => !r.archivedAt).length}</span>
         </div>
-        <div className="team-rooms">
-          {rooms.map((r) => (
-            <button
-              key={r.id}
-              aria-pressed={!newRoom && room?.room.id === r.id}
-              disabled={!!busy || pendingReview || groupOrClassicActive}
-              onClick={() => selectRoom(r.id)}
-            >
-              <MessageSquare size={14} />
-              <span>{r.title}</span>
-            </button>
-          ))}
-        </div>
+        {(() => {
+          const activeDirect = rooms.filter((r) => r.kind === "direct" && !r.archivedAt);
+          const activeGroups = rooms.filter((r) => r.kind !== "direct" && !r.archivedAt);
+          const archivedRooms = rooms.filter((r) => !!r.archivedAt);
+          return (
+            <>
+              {activeDirect.length > 0 && (
+                <div className="team-rooms-section">
+                  <div className="team-rooms-label">Chats individuales</div>
+                  <div className="team-rooms">
+                    {activeDirect.map((r) => {
+                      const ag = agents.find((a) => a.id === r.directAgentId);
+                      return (
+                        <button
+                          key={r.id}
+                          aria-label={r.title}
+                          aria-pressed={!newRoom && room?.room.id === r.id}
+                          disabled={!!busy || pendingReview || groupOrClassicActive}
+                          onClick={() => selectRoom(r.id)}
+                        >
+                          <Avatar label={ag?.label || r.title} color={ag?.color} />
+                          <span className="team-room-meta">
+                            <b>{r.title}</b>
+                            <small>{ag ? (ag.enabled ? engineLabel(ag.engine) : "Deshabilitado") : "1:1"}</small>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              {activeGroups.length > 0 && (
+                <div className="team-rooms-section">
+                  {activeDirect.length > 0 && <div className="team-rooms-label">Grupos</div>}
+                  <div className="team-rooms">
+                    {activeGroups.map((r) => (
+                      <button
+                        key={r.id}
+                        aria-label={r.title}
+                        aria-pressed={!newRoom && room?.room.id === r.id}
+                        disabled={!!busy || pendingReview || groupOrClassicActive}
+                        onClick={() => selectRoom(r.id)}
+                      >
+                        <MessageSquare size={14} />
+                        <span className="team-room-meta">
+                          <b>{r.title}</b>
+                          <small>{r.participantIds.length} {r.participantIds.length === 1 ? "integrante" : "integrantes"}</small>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {archivedRooms.length > 0 && (
+                <details className="team-archived">
+                  <summary>Archivadas ({archivedRooms.length})</summary>
+                  <div className="team-rooms">
+                    {archivedRooms.map((r) => (
+                      <div key={r.id} className="team-archived-row">
+                        <span title={r.title}>{r.kind === "direct" ? "1:1 · " : ""}{r.title}</span>
+                        <button
+                          disabled={!!busy || pendingReview || groupOrClassicActive}
+                          onClick={() => archiveRoomById(r, false)}
+                        >
+                          Restaurar
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </>
+          );
+        })()}
         {!rooms.length && <p>No hay salas todavía.</p>}
         <div className="team-kicker">
           Perfiles de agentes{" "}
@@ -2713,8 +3041,9 @@ export function TeamPanel({
                 {newRoom
                   ? "Configura el espacio y los participantes"
                   : room
-                    ? spaces.find((s) => s.id === room.room.workspaceId)
-                        ?.name || "Espacio gestionado"
+                    ? room.room.kind === "direct"
+                      ? "Chat 1:1 · " + (room.room.workspaceId ? spaces.find((s) => s.id === room.room.workspaceId)?.name || "Espacio vinculado" : "Sin espacio (sin acceso a archivos)")
+                      : spaces.find((s) => s.id === room.room.workspaceId)?.name || "Espacio gestionado"
                     : "Crea una sala para conversar con varios agentes."}
               </p>
             </div>
@@ -2726,8 +3055,9 @@ export function TeamPanel({
                   ))}
                 </div>
                 <span className="team-head-count">
-                  {members.length} participantes ·{" "}
-                  {members.filter((a) => a.enabled).length} habilitados
+                  {room.room.kind === "direct"
+                    ? "Chat individual"
+                    : members.length + " participantes · " + members.filter((a) => a.enabled).length + " habilitados"}
                 </span>
                 {latest && <Status state={latest.state} />}
                 {inFlight.map((t) => (
@@ -2742,6 +3072,64 @@ export function TeamPanel({
                       : "Detener turno"}
                   </button>
                 ))}
+                {room.room.kind === "direct" ? (
+                  <select
+                    aria-label="Espacio del chat individual"
+                    className="team-direct-space"
+                    value={room.room.workspaceId || ""}
+                    disabled={!!busy || pendingReview || groupOrClassicActive}
+                    onChange={(e) =>
+                      updateCurrentRoom(
+                        { workspaceId: e.target.value || null },
+                        e.target.value
+                          ? "Espacio vinculado al chat individual."
+                          : "Espacio desvinculado; el chat ya no accede a archivos.",
+                      )
+                    }
+                  >
+                    <option value="">Sin espacio</option>
+                    {spaces.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="team-group-anchor">
+                    <button
+                      className="team-group-trigger"
+                      aria-label="Opciones del grupo"
+                      aria-expanded={groupMenuOpen}
+                      disabled={!!busy || pendingReview || groupOrClassicActive}
+                      onClick={() => {
+                        setGroupMenuOpen((open) => !open);
+                        setGroupMenuMode("menu");
+                        setRenameDraft(room.room.title);
+                        setMemberSearch("");
+                        setMemberSelection([...room.room.participantIds]);
+                      }}
+                    >
+                      Grupo <ChevronDown size={13} />
+                    </button>
+                    {groupMenuOpen && groupMenuMode === "menu" && (
+                      <div className="team-group-popover" role="region" aria-label="Gestión del grupo">
+                        <button type="button" onClick={() => { setRenameDraft(room.room.title); setGroupMenuMode("rename"); }}>
+                          <Pencil size={14} /> Renombrar
+                        </button>
+                        <button type="button" onClick={() => { setMemberSearch(""); setMemberSelection([...room.room.participantIds]); setGroupMenuMode("members"); }}>
+                          <Users size={14} /> Gestionar integrantes
+                        </button>
+                        <button type="button" onClick={() => archiveRoomById(room.room, true)}>
+                          <Archive size={14} /> Archivar
+                        </button>
+                        <div className="team-popover-sep" />
+                        <button type="button" className="team-danger-item" onClick={() => setGroupMenuMode("delete")}>
+                          <Trash2 size={14} /> Eliminar
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
             <button
@@ -2753,7 +3141,134 @@ export function TeamPanel({
               <RefreshCw size={14} />
             </button>
           </div>
+          {room && !newRoom && groupMenuOpen && groupMenuMode !== "menu" && room.room.kind !== "direct" && (
+            <div className="team-modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) setGroupMenuOpen(false); }}>
+              <div className="team-modal-card" role="dialog" aria-modal="true" aria-label="Gestión del grupo">
+                <div className="team-modal-head">
+                  <h3>
+                    {groupMenuMode === "rename"
+                      ? "Renombrar grupo"
+                      : groupMenuMode === "members"
+                        ? "Gestionar integrantes"
+                        : "Eliminar grupo"}
+                  </h3>
+                  <button type="button" className="team-modal-close" aria-label="Cerrar" onClick={() => setGroupMenuOpen(false)}>
+                    <X size={16} />
+                  </button>
+                </div>
+                {groupMenuMode === "rename" && (
+                  <div className="team-modal-body">
+                    <label>
+                      Nuevo nombre del grupo
+                      <input
+                        aria-label="Nuevo nombre del grupo"
+                        value={renameDraft}
+                        maxLength={80}
+                        autoFocus
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                      />
+                    </label>
+                    <div className="team-modal-foot">
+                      <button type="button" onClick={() => setGroupMenuOpen(false)}>Cancelar</button>
+                      <button
+                        type="button"
+                        className="team-primary"
+                        disabled={!renameDraft.trim() || renameDraft.trim() === room.room.title}
+                        onClick={() => updateCurrentRoom({ title: renameDraft.trim() }, "Grupo renombrado.")}
+                      >
+                        Guardar nombre
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {groupMenuMode === "members" && (
+                  <div className="team-modal-body">
+                    <div className="team-member-search">
+                      <Search size={14} />
+                      <input
+                        aria-label="Buscar perfil"
+                        placeholder="Buscar por nombre o @alias…"
+                        value={memberSearch}
+                        onChange={(e) => setMemberSearch(e.target.value)}
+                      />
+                    </div>
+                    <div className="team-member-meta">
+                      <span>{memberSelection.length} seleccionado{memberSelection.length === 1 ? "" : "s"}</span>
+                      <small>Los nuevos integrantes no ven mensajes anteriores.</small>
+                    </div>
+                    <div className="team-member-picker">
+                      {agents
+                        .filter((a) => {
+                          const q = memberSearch.trim().toLowerCase();
+                          return !q || a.label.toLowerCase().includes(q) || a.alias.toLowerCase().includes(q);
+                        })
+                        .map((a) => {
+                          const already = room.room.participantIds.includes(a.id);
+                          const checked = memberSelection.includes(a.id);
+                          const canAdd = already || a.enabled;
+                          return (
+                            <label key={a.id} className={"team-member-option" + (checked ? " is-selected" : "") + (!canAdd ? " is-disabled" : "")}>
+                              <Avatar label={a.label} color={a.color} />
+                              <div className="team-member-info">
+                                <b>{a.label}</b>
+                                <small>@{a.alias} · {engineLabel(a.engine)}</small>
+                              </div>
+                              <span className={"team-status " + (a.enabled ? "ok" : "warn")}>
+                                {a.enabled ? "Habilitado" : "Deshabilitado"}
+                              </span>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={!canAdd}
+                                onChange={(e) =>
+                                  setMemberSelection((prev) =>
+                                    e.target.checked
+                                      ? [...new Set([...prev, a.id])]
+                                      : prev.filter((id) => id !== a.id),
+                                  )
+                                }
+                              />
+                            </label>
+                          );
+                        })}
+                    </div>
+                    <div className="team-modal-foot">
+                      <button type="button" onClick={() => setGroupMenuOpen(false)}>Cancelar</button>
+                      <button
+                        type="button"
+                        className="team-primary"
+                        disabled={memberSelection.length === 0 || memberSelection.length > 8}
+                        onClick={() => updateCurrentRoom({ participantIds: memberSelection }, "Integrantes del grupo actualizados.")}
+                      >
+                        Guardar integrantes ({memberSelection.length})
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {groupMenuMode === "delete" && (
+                  <div className="team-modal-body">
+                    <p className="team-modal-copy">
+                      Eliminar este grupo borrará solo esta conversación. No se eliminarán perfiles, espacios de trabajo, archivos de proyecto ni otros chats.
+                    </p>
+                    <div className="team-modal-foot">
+                      <button type="button" onClick={() => setGroupMenuMode("menu")}>Cancelar</button>
+                      <button type="button" onClick={() => archiveRoomById(room.room, true)}>
+                        Archivar (recuperable)
+                      </button>
+                      <button type="button" className="team-danger-btn" onClick={deleteCurrentGroup}>
+                        Eliminar definitivamente
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
+        {room&&!newRoom&&<div className="artifact-tabs" aria-label="Vistas de la conversación">
+          <button aria-pressed={!showArtifacts} onClick={()=>setRoomView("chat")}><MessageSquare size={15}/> Conversación</button>
+          <button aria-pressed={showArtifacts} disabled={pendingReview||!!busy} onClick={()=>setRoomView("files")}><FolderOpen size={15}/> Archivos{artifactCount===undefined?"":" ("+artifactCount+")"}</button>
+        </div>}
         {newRoom ? (
           <div className="team-form team-room-form">
             <label>
@@ -2830,6 +3345,8 @@ export function TeamPanel({
               Volver
             </button>
           </div>
+        ) : showArtifacts&&room ? (
+          <GroupArtifactsView key={room.room.id} roomId={room.room.id} selected={artifact} onSelect={setArtifact} onCount={setArtifactCount}/>
         ) : room ? (
           <>
             <div
@@ -2902,30 +3419,7 @@ export function TeamPanel({
                     </article>
                   );
                 })}
-              {latest && (
-                <div className="team-receipts">
-                  <div className="team-kicker">Último turno · destinos</div>
-                  {latest.targets.map((t) => targetCard(latest, t))}
-                  {room.turns.length > 1 && (
-                    <details className="team-older">
-                      <summary>
-                        Destinos de turnos anteriores ({room.turns.length - 1})
-                      </summary>
-                      {room.turns
-                        .slice(0, -1)
-                        .reverse()
-                        .map((turn) => (
-                          <div key={turn.id} className="team-older-turn">
-                            <div className="team-kicker">
-                              Turno {turn.id.slice(0, 8)}
-                            </div>
-                            {turn.targets.map((t) => targetCard(turn, t))}
-                          </div>
-                        ))}
-                    </details>
-                  )}
-                </div>
-              )}
+
             </div>
             <div className="team-composer-wrap">
               {handoffPreview ? (
@@ -3112,17 +3606,46 @@ export function TeamPanel({
                 </div>
               ) : (
                 <div className="team-composer">
-                  <textarea
-                    aria-label="Mensaje de equipo"
-                    placeholder="Escribe a tu equipo… Usa @ para elegir a quién."
-                    value={draft}
-                    maxLength={4000}
-                    disabled={!!busy || !teamPolicy || groupOrClassicActive}
-                    onChange={(e) => setDraft(e.target.value)}
-                  />
+                  <div className="team-composer-main">
+                    <textarea
+                      ref={composerRef}
+                      rows={1}
+                      aria-label="Mensaje de equipo"
+                      placeholder={
+                        room.room.kind === "direct"
+                          ? cliAuthorized
+                            ? "Escribe a " + (agents.find((a) => a.id === room.room.directAgentId)?.label || room.room.title) + "… (" + (sendOnEnter ? "Enter envía" : "Ctrl+Enter envía") + ")"
+                            : "Escribe a " + (agents.find((a) => a.id === room.room.directAgentId)?.label || room.room.title) + "…"
+                          : "Escribe al grupo… Usa @todos o @alias"
+                      }
+                      value={draft}
+                      maxLength={4000}
+                      disabled={!!busy || !teamPolicy || groupOrClassicActive}
+                      onChange={(e) => setDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        const fire = sendOnEnter ? (e.key === "Enter" && !e.shiftKey) : (e.key === "Enter" && (e.ctrlKey || e.metaKey));
+                        if (cliAuthorized && fire && draft.trim() && !busy && teamPolicy && !groupOrClassicActive) {
+                          e.preventDefault();
+                          sendDirect();
+                        }
+                      }}
+                    />
+                    <button
+                      className="team-primary team-send-pill"
+                      disabled={
+                        !!busy ||
+                        !teamPolicy ||
+                        groupOrClassicActive ||
+                        !draft.trim()
+                      }
+                      onClick={cliAuthorized ? sendDirect : review}
+                    >
+                      {cliAuthorized ? "Enviar" : "Revisar envío"} <ArrowUp size={14} />
+                    </button>
+                  </div>
                   <div className="team-composer-pills">
                     <div className="team-recipients">
-                      <AtSign size={13} />
+                      <AtSign size={12} />
                       <button
                         disabled={!!busy || groupOrClassicActive}
                         title="Solo participantes habilitados en esta sala"
@@ -3142,71 +3665,45 @@ export function TeamPanel({
                           </button>
                         ))}
                     </div>
-                    <label className="team-skill-choice">
-                      <span>
-                        Skill del turno <small>Solo local</small>
-                      </span>
-                      <select
-                        aria-label="Skill del turno"
-                        value={chosenSkill?.id || ""}
-                        disabled={!!busy || groupOrClassicActive}
-                        onChange={(e) => chooseSkill(e.target.value)}
-                      >
-                        <option value="">Sin skill</option>
-                        {assignedSkills.map((a) => (
-                          <option
-                            key={a.id}
-                            value={a.id}
-                            disabled={a.integrity !== "verified"}
-                          >
-                            {a.name}
-                            {a.integrity === "verified"
-                              ? ""
-                              : a.integrity === "changed_or_missing"
-                                ? " · modificada o ausente"
-                                : " · no comprobada"}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="team-skill-choice team-tool-choice">
-                      <span>
-                        Lectura del espacio <small>Solo local</small>
-                      </span>
-                      <select
-                        aria-label="Lectura del espacio para"
-                        value={selectedTool?.id || ""}
-                        disabled={!!busy || groupOrClassicActive}
-                        onChange={(e) => chooseTools(e.target.value)}
-                      >
-                        <option value="">Sin herramientas</option>
-                        {localToolParticipants.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.label} · @{a.alias}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  <div className="team-actions">
-                    <small>
-                      {selectedTool
-                        ? "Menciona al agente elegido o @todos · sin adjuntos"
-                        : "Texto únicamente · sin adjuntos ni herramientas"}
-                    </small>
-                    <span className="team-spacer" />
-                    <button
-                      className="team-primary team-send-pill"
-                      disabled={
-                        !!busy ||
-                        !teamPolicy ||
-                        groupOrClassicActive ||
-                        !draft.trim()
-                      }
-                      onClick={review}
+                    <select
+                      className="team-inline-select"
+                      aria-label="Skill del turno"
+                      title="Skill del turno (solo local)"
+                      value={chosenSkill?.id || ""}
+                      disabled={!!busy || groupOrClassicActive || !room.room.workspaceId}
+                      onChange={(e) => chooseSkill(e.target.value)}
                     >
-                      Revisar envío <ArrowUp size={14} />
-                    </button>
+                      <option value="">Sin skill</option>
+                      {assignedSkills.map((a) => (
+                        <option
+                          key={a.id}
+                          value={a.id}
+                          disabled={a.integrity !== "verified"}
+                        >
+                          {a.name}
+                          {a.integrity === "verified"
+                            ? ""
+                            : a.integrity === "changed_or_missing"
+                              ? " · modificada o ausente"
+                              : " · no comprobada"}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="team-inline-select"
+                      aria-label="Lectura del espacio para"
+                      title="Lectura del espacio (solo local)"
+                      value={selectedTool?.id || ""}
+                      disabled={!!busy || groupOrClassicActive || !room.room.workspaceId}
+                      onChange={(e) => chooseTools(e.target.value)}
+                    >
+                      <option value="">Sin herramientas</option>
+                      {localToolParticipants.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.label} · @{a.alias}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
               )}
@@ -3221,8 +3718,16 @@ export function TeamPanel({
                 ? "Elige un espacio de trabajo y los agentes que participarán en la conversación."
                 : "Crea el primer perfil. Puedes usar un modelo local o conectar un agente de terminal."}
             </p>
+            {!agents.length && (
+              <button
+                className="team-primary"
+                disabled={!!busy || groupOrClassicActive}
+                onClick={quickSetup}
+              >
+                Empezar con mis agentes detectados
+              </button>
+            )}
             <button
-              className={agents.length ? undefined : "team-primary"}
               disabled={groupOrClassicActive}
               onClick={() => beginProfile()}
             >
@@ -3265,12 +3770,18 @@ export function TeamPanel({
             </div>
           </div>
         )}
-        {handoffLinkHelp && err && (
+        {handoffLinkHelp && (
           <div className="team-handoff-help">
+            {room?.room.workspaceId && (
+              <button className="team-primary" onClick={linkRoomWorkspace}
+                disabled={!!busy || pendingReview || groupOrClassicActive || !!room.room.archivedAt}>
+                Vincular espacio de esta sala
+              </button>
+            )}
             <small>
-              Si falta un proyecto Git vinculado, abre la carpeta exacta desde
-              Espacios y vincula esa raíz en Proyectos. No se crea ni inicializa
-              automáticamente.
+              Para enviar tareas CLI, vincula el espacio de esta sala a Git.
+              Si está vacío, podrás inicializarlo con una confirmación.
+              No se enviará ninguna tarea automáticamente.
             </small>
             <div className="team-actions">
               <button
@@ -3288,17 +3799,44 @@ export function TeamPanel({
             </div>
           </div>
         )}
-        <div
-          className={"team-notice " + (err ? "team-error" : "")}
-          role={err ? "alert" : "status"}
-        >
-          {err ||
-            busy ||
-            notice ||
-            "Sin envío automático · CLI pendiente · perfil local independiente"}
-        </div>
+        {(err || busy || notice) && (
+          <div
+            className={"team-notice " + (err ? "team-error" : "")}
+            role={err ? "alert" : "status"}
+          >
+            {err || busy || notice}
+          </div>
+        )}
       </div>
-      <div className="team-inspector">
+      {showArtifacts ? <GroupArtifactDetail item={artifact} canOrigin={!!room?.messages.some(m=>m.id===artifact?.messageId)} onOrigin={()=>{
+        const msg=room?.messages.find(m=>m.id===artifact?.messageId);
+        if(msg){setOriginSeq(msg.seq);setRoomView("chat");}
+      }}/> : <div className="team-inspector">
+        <ResizeHandle side="right" label="Redimensionar inspector" onDelta={(dx) => setRightWidth(rightWidth + dx)} onReset={resetRight} />
+        {room && !newRoom && latest && (
+          <div className="team-receipts team-inspector-receipts">
+            <div className="team-kicker">Último turno · destinos</div>
+            {latest.targets.map((t) => targetCard(latest, t))}
+            {room.turns.length > 1 && (
+              <details className="team-older">
+                <summary>
+                  Turnos anteriores ({room.turns.length - 1})
+                </summary>
+                {room.turns
+                  .slice(0, -1)
+                  .reverse()
+                  .map((turn) => (
+                    <div key={turn.id} className="team-older-turn">
+                      <div className="team-kicker">
+                        Turno {turn.id.slice(0, 8)}
+                      </div>
+                      {turn.targets.map((t) => targetCard(turn, t))}
+                    </div>
+                  ))}
+              </details>
+            )}
+          </div>
+        )}
         <div className="team-kicker">
           <ShieldCheck size={14} /> Perfil de agente
         </div>
@@ -3338,18 +3876,29 @@ export function TeamPanel({
                 value={agentDraft.engine}
                 disabled={!!busy}
                 onChange={(e) => {
+                  const nextEngine = e.target.value as Engine;
                   resetLocalParameters();
                   resetCliParameters();
+                  const firstModel = nextEngine === "ollama"
+                    ? (localRows[0]?.name || null)
+                    : (cliRecord(nextEngine)?.models?.[0] || null);
                   setAgentDraft((d) => ({
                     ...d,
-                    engine: e.target.value as Engine,
-                    model: null,
+                    engine: nextEngine,
+                    model: firstModel,
                   }));
                 }}
               >
-                <option value="ollama">Ollama local</option>
-                <option value="codex">Codex · pendiente</option>
-                <option value="agy">Antigravity · pendiente</option>
+                <option value="ollama">
+                  Ollama local
+                  {localRows.length
+                    ? " · " + localRows.length + (localRows.length === 1 ? " modelo" : " modelos")
+                    : localStatus === "unavailable"
+                      ? " · no detectado"
+                      : ""}
+                </option>
+                <option value="codex">{cliOption("codex")}</option>
+                <option value="agy">{cliOption("agy")}</option>
                 <option value="claude" disabled>
                   Claude Code · sesión verificable; ejecución pendiente
                 </option>
@@ -3373,7 +3922,7 @@ export function TeamPanel({
                 <option value="">
                   {agentDraft.engine === "ollama"
                     ? "Selecciona un modelo"
-                    : "Pendiente / sin modelo"}
+                    : "Sin modelo seleccionado"}
                 </option>
                 {visibleModels.map((m) => (
                   <option key={m} value={m}>
@@ -3382,9 +3931,38 @@ export function TeamPanel({
                 ))}
               </select>
             </label>
-            {!catalog && (
+            {agentDraft.engine === "ollama" ? (
+              localStatus === "unavailable" ? (
+                <small>
+                  Ollama no responde en 127.0.0.1:11434. Abre Ollama o ejecuta <code>ollama serve</code> y pulsa «Actualizar catálogo».
+                </small>
+              ) : localStatus === "available" && localRows.length === 0 ? (
+                <small>
+                  Ollama está activo, pero no tiene modelos locales compatibles instalados (usa <code>ollama pull</code>).
+                </small>
+              ) : localRows.length === 0 ? (
+                <small>Actualiza el catálogo para seleccionar un modelo local.</small>
+              ) : (
+                <small>
+                  {localRows.length} modelo{localRows.length === 1 ? "" : "s"} local{localRows.length === 1 ? "" : "es"} detectado{localRows.length === 1 ? "" : "s"} en Ollama.
+                </small>
+              )
+            ) : visibleModels.length === 0 ? (
+              <div style={{display:"grid",gap:6}}>
+                <small>
+                  {cliAuthorized
+                    ? "No se detectaron modelos todavía. Pulsa «Actualizar catálogo»."
+                    : "Autoriza el acceso a CLIs una sola vez para cargar tus modelos automáticamente."}
+                </small>
+                {!cliAuthorized && (
+                  <button type="button" className="team-catalog" disabled={!!busy} onClick={authorizeCliFromProfile}>
+                    Autorizar y cargar modelos
+                  </button>
+                )}
+              </div>
+            ) : (
               <small>
-                Actualiza el catálogo para seleccionar un modelo local.
+                {visibleModels.length} modelo{visibleModels.length === 1 ? "" : "s"} disponible{visibleModels.length === 1 ? "" : "s"} en {engineLabel(agentDraft.engine)}.
               </small>
             )}
             {agentDraft.engine === "ollama" ? (
@@ -3611,7 +4189,7 @@ export function TeamPanel({
                 {chosen.engine !== "ollama"
                   ? currentProfileTargets.some((t) => t.handoff)
                     ? "CLI · consulta registro clásico"
-                    : "CLI pendiente · no enviado"
+                    : "Pendiente de envío"
                   : chosen.enabled
                     ? "Perfil habilitado"
                     : "Deshabilitado"}
@@ -3633,12 +4211,21 @@ export function TeamPanel({
                 </>
               )}
             </dl>
-            <button
-              disabled={!!busy || pendingReview || groupOrClassicActive}
-              onClick={() => beginProfile(chosen)}
-            >
-              Editar perfil
-            </button>
+            <div className="team-actions">
+              <button
+                className="team-primary"
+                disabled={!!busy || pendingReview || groupOrClassicActive}
+                onClick={() => openDirectChat(chosen.id)}
+              >
+                Abrir chat 1:1
+              </button>
+              <button
+                disabled={!!busy || pendingReview || groupOrClassicActive}
+                onClick={() => beginProfile(chosen)}
+              >
+                Editar perfil
+              </button>
+            </div>
             <div className="team-kicker">Actividad individual · esta sala</div>
             <div className="team-activity">
               {currentProfileTargets.length ? (
@@ -3693,7 +4280,7 @@ export function TeamPanel({
             </button>
           </div>
         )}
-      </div>
+      </div>}
       {browserOpen && (
         <BrowserPanel
           roomId={room?.room.id}

@@ -379,6 +379,31 @@ function runner(s, notify = () => {}, controls={}) {
       child.stderr
         .setEncoding("utf8")
         .on("data", (d) => (err = (err + d).slice(-2000)));
+      const parseCodexLine = (line) => {
+        if (!line.trim()) return;
+        try {
+          const e = JSON.parse(line);
+          if (!protectedReference&&!job.configuredCli&&typeof e.thread_id === "string") t.session = e.thread_id;
+          if (e.type === "turn.completed") {
+            if(protectedReference&&done)failed=true;
+            done = true;
+            t.tokens = protectedReference?referenceUsage(e.usage):e.usage;
+          }
+          if (e.type === "turn.failed") {
+            failed = true;
+            if(protectedReference){if(typeof e.error?.message==='string')err=(err+e.error.message).slice(-2000);}
+            else err = (err + (e.error?.message || "")).slice(-2000);
+          }
+          if (e.item?.type === "agent_message"){
+            if(protectedReference){if(done||typeof e.item.text!=="string")failed=true;else answer=clean(e.item.text);}
+            else t.result = clean(e.item.text);
+          }
+          t.progress = protectedReference?(failed?"Actividad de CLI no verificada":done?"Cierre de CLI observado":"Actividad de CLI observada"):clean(e.type + " " + (e.item?.type || "")).slice(0,120);
+          s.set("task", t.id, t);
+        } catch {
+          failed = true;
+        }
+      };
       child.stdout.setEncoding("utf8").on("data", (d) => {
         buf += d;
         if (buf.length > 4e6) {
@@ -389,30 +414,7 @@ function runner(s, notify = () => {}, controls={}) {
         if (t.agent === "codex") {
           const lines = buf.split("\n");
           buf = lines.pop();
-          for (const line of lines) {
-            try {
-              const e = JSON.parse(line);
-              if (!protectedReference&&!job.configuredCli&&typeof e.thread_id === "string") t.session = e.thread_id;
-              if (e.type === "turn.completed") {
-                if(protectedReference&&done)failed=true;
-                done = true;
-                t.tokens = protectedReference?referenceUsage(e.usage):e.usage;
-              }
-              if (e.type === "turn.failed") {
-                failed = true;
-                if(protectedReference){if(typeof e.error?.message==='string')err=(err+e.error.message).slice(-2000);}
-                else err += e.error?.message || "";
-              }
-              if (e.item?.type === "agent_message"){
-                if(protectedReference){if(done||typeof e.item.text!=="string")failed=true;else answer=clean(e.item.text);}
-                else t.result = clean(e.item.text);
-              }
-              t.progress = protectedReference?(failed?"Actividad de CLI no verificada":done?"Cierre de CLI observado":"Actividad de CLI observada"):clean(e.type + " " + (e.item?.type || "")).slice(0,120);
-              s.set("task", t.id, t);
-            } catch {
-              failed = true;
-            }
-          }
+          for (const line of lines) parseCodexLine(line);
         }
       });
       child.on("error", () => {
@@ -420,6 +422,10 @@ function runner(s, notify = () => {}, controls={}) {
       });
       child.on("close", (code) => {
         clearTimeout(timer);
+        if (t.agent === "codex" && buf.trim()) {
+          parseCodexLine(buf);
+          buf = "";
+        }
         let diagnostic = "";
         if (t.agent === "agy") {
           try {
@@ -501,13 +507,15 @@ function runner(s, notify = () => {}, controls={}) {
       assertPermit(t,"refresh",job);
       s.save(t, "Preparando");
       await refresh(t.agent, true);
-      if(job.groupLinked)assertPermit(t,"worktree",job);
-      if (!s.rank(t).find((r) => r.agent === t.agent)?.ready)
-        throw Error(
-          "Cuota insuficiente, desactualizada o sesión no disponible",
-        );
-      if (t.model && !s.get("provider", t.agent).models.includes(t.model))
-        throw Error("Modelo no disponible");
+      if (!job.stop) {
+        if(job.groupLinked)assertPermit(t,"worktree",job);
+        if (!s.rank(t).find((r) => r.agent === t.agent)?.ready)
+          throw Error(
+            "Cuota insuficiente, desactualizada o sesión no disponible",
+          );
+        if (t.model && !s.get("provider", t.agent).models.includes(t.model))
+          throw Error("Modelo no disponible");
+      }
       if (!job.stop) {
         assertPermit(t,"worktree",job);
         await withWorkspaceLock(async()=>{

@@ -25,7 +25,7 @@ function resolveCliSkill(workspaces,workspaceId,skillId,clean){
   const refs=spaces[0].skills.filter(s=>s.id===skillId);if(refs.length!==1)fail();
   const assigned=refs[0],skill=workspaces.read(skillId);
   if(assigned.integrity!=='verified'||assigned.digest!==skillId||skill.id!==skillId||skill.digest!==skillId||skill.name!==assigned.name||!nameOk(skill.name)||skill.risk?.blockedNative!==false||skill.risk.tools!==false||skill.risk.executable!==false)fail();
-  const instructions=skill.instructions;
+  const instructions=typeof skill.instructions==='string'?skill.instructions.replace(/\r\n/g,'\n'):skill.instructions;
   if(typeof instructions!=='string'||!instructions.trim()||Buffer.byteLength(instructions)>MAX||CONTROL.test(instructions)||SECRET.test(instructions)||clean(instructions)!==instructions)fail();
   const ref={id:skillId,name:skill.name,digest:skillId,instructions,scope:'cli_explicit'};cliSkillMeta(ref);return ref;
  }catch{fail();}

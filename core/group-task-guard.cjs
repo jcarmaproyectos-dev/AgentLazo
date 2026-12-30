@@ -5,7 +5,7 @@ const path=require('node:path'),crypto=require('node:crypto'),fs=require('node:f
 const {GROUP_DRAFT_CRITERIA,sameOptionalCli,verifyConfiguredCli}=require('./group-cli-handoff.cjs');
 const {resolveCliSkill,cliSkillMeta,isCliSkillMeta}=require('./group-cli-skill.cjs');
 const fail=()=>{throw Error('El vínculo de equipo ha cambiado o no se puede verificar')};
-const samePath=(a,b)=>typeof a==='string'&&typeof b==='string'&&path.isAbsolute(a)&&path.isAbsolute(b)&&path.normalize(a)===a&&path.normalize(b)===b&&(process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b);
+const samePath=(a,b)=>typeof a==='string'&&typeof b==='string'&&path.isAbsolute(a)&&path.isAbsolute(b)&&path.normalize(a)===a&&path.normalize(b)===b&&((process.platform==='win32'||process.platform==='darwin')?a.toLowerCase()===b.toLowerCase():a===b);
 const fingerprint=t=>crypto.createHash('sha256').update(JSON.stringify([t.id,t.project,t.agent,t.model,t.goal,t.criteria,t.updated,t.groupOrigin,t.groupSkillRef,t.groupCliConfig,t.dep,t.hops,t.allowBoth,t.approved,t.flow,t.useBridge])).digest('hex');
 const stableScope=t=>crypto.createHash("sha256").update(JSON.stringify([t.id,t.project,t.agent,t.model,t.goal,t.criteria,t.groupOrigin,t.groupSkillRef,t.groupCliConfig,t.dep,t.hops])).digest("hex");
 const sameMeta=(a,b)=>isCliSkillMeta(a)&&isCliSkillMeta(b)&&['id','name','digest','scope'].every(k=>a[k]===b[k]);
@@ -25,7 +25,7 @@ function inspectBinding(t,d,runtime=false,requireFresh=true){
  if(!receipt||receipt.status!=='draft'||receipt.taskId!==t.id||receipt.projectId!==t.project||['key','roomId','turnId','agentId','workspaceId','engine','model'].some(k=>receipt[k]!==o[k]))fail();
  const room=d.groups.readRoom(o.roomId);
  const turn=room.turns.find(x=>x.id===o.turnId),target=turn?.targets.find(x=>x.agentId===o.agentId),msg=room.messages.find(m=>m.id===turn?.userMessageId);
- if(room.room.id!==o.roomId||room.room.workspaceId!==o.workspaceId||!target||target.state!=='cli_pending'||target.engine!==o.engine||target.model!==o.model||!msg||typeof msg.text!=='string'||d.clean(msg.text)!==msg.text||msg.text!==t.goal||t.criteria!==GROUP_DRAFT_CRITERIA)fail();
+ if(room.room.id!==o.roomId||room.room.archivedAt!==undefined||room.room.workspaceId!==o.workspaceId||!target||target.state!=='cli_pending'||target.engine!==o.engine||target.model!==o.model||!msg||typeof msg.text!=='string'||d.clean(msg.text)!==msg.text||msg.text!==t.goal||t.criteria!==GROUP_DRAFT_CRITERIA)fail();
  const profile=d.groups.listAgents().find(a=>a.id===o.agentId);
  if(!profile||profile.enabled!==true||profile.revision!==target.agentRevision||profile.engine!==target.engine||profile.model!==target.model||profile.alias!==target.alias||profile.label!==target.label||!room.room.participantIds.includes(o.agentId))fail();
  if(!sameOptionalCli(target,profile,o.engine,o.model)||!sameOptionalCli(target,receipt,o.engine,o.model)||!sameOptionalCli(t,receipt,o.engine,o.model,'groupCliConfig'))fail();

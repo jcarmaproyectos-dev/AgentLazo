@@ -1,8 +1,10 @@
+const revealOrbit=require("./orbit-helper.cjs");
 // Synthetic navigation test; no providers, external network or real account data.
 const assert=require("node:assert/strict"),path=require("node:path"),fs=require("node:fs");
 const esbuild=require("esbuild"),{chromium}=require("playwright");
 const root=path.resolve(__dirname,"..");
-const names=["Panel","Agentes","Proyectos","Tareas","Historial","Analíticas","Ajustes","IA local","Skills","Espacios","Equipo"];
+const names=["Agentes","Proyectos","Analíticas","Ajustes","IA local","Skills","Inicio"];
+const destIds=[1,2,5,6,7,8,10];
 const luminance=color=>{
  const vals=color.match(/\d+(?:\.\d+)?/g).slice(0,3).map(v=>Number(v)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
  return .2126*vals[0]+.7152*vals[1]+.0722*vals[2];
@@ -46,7 +48,7 @@ const contrast=(a,b)=>{const aL=luminance(a),bL=luminance(b);return (Math.max(aL
    await page.getByRole("button",{name:"Sala fixture 0",exact:true}).waitFor();
    const nav=page.getByRole("navigation",{name:"Navegación principal"});
    assert.equal(await nav.count(),1,"Studio must expose first-level navigation, not a collapsed panel beneath conversation history");
-   const buttons=nav.getByRole("button");
+   const buttons=nav.locator("[data-destination]");
    assert.equal(await buttons.count(),names.length);
    const usage=page.locator('[aria-label="Actividad local del equipo"]');
    await usage.getByText(/CLI/).count(); // its text resides in the small itself
@@ -68,7 +70,9 @@ const contrast=(a,b)=>{const aL=luminance(a),bL=luminance(b);return (Math.max(aL
     for(const size of [{width:990,height:700},{width:1280,height:800},{width:990,height:540},{width:850,height:540}]){
      await page.setViewportSize(size);
      await page.locator(".team-sidebar").evaluate(el=>el.scrollTop=el.scrollHeight);
-     for(const name of names) await assertVisible(nav.getByRole("button",{name,exact:true}),size,theme+" "+name);
+     for(const name of names) await assertVisible(await revealOrbit(page,name),size,theme+" "+name);
+     assert.equal(await nav.locator(".orb:visible").count(),5);
+     await revealOrbit(page,"Inicio");
      const boxes=[];
      for(const [i,control] of controls.entries()) boxes.push(await assertVisible(control,size,theme+" header "+i));
      assert.ok(boxes.every((b,i)=>!i||boxes[i-1].x+boxes[i-1].width<=b.x+0.5),"header activity and controls must not overlap");
@@ -79,18 +83,19 @@ const contrast=(a,b)=>{const aL=luminance(a),bL=luminance(b);return (Math.max(aL
      assert.equal(new Set(status.map(x=>x.bg)).size,4,"Success, running, failure and queued must not share a semantic color");
      assert.ok(status.every(x=>contrast(x.color,x.bg)>=4.5),"status badge contrast");
     }
-    assert.equal(await nav.getByRole("button",{name:"Equipo",exact:true}).getAttribute("aria-current"),"page");
+    assert.equal(await nav.getByRole("button",{name:"Inicio",exact:true}).getAttribute("aria-current"),"page");
     await page.evaluate(()=>window.routes=[]);
-    for(let i=0;i<10;i++){
-     const btn=nav.getByRole("button",{name:names[i],exact:true});
-     const shouldBlock=blocked&&[1,2,6,7,8,9].includes(i);
-     assert.equal(await btn.isDisabled(),shouldBlock,names[i]);
+    for(let idx=0;idx<6;idx++){
+     const routeId=destIds[idx];
+     const btn=await revealOrbit(page,names[idx]);
+     const shouldBlock=blocked&&[1,2,6,7,8,9].includes(routeId);
+     assert.equal(await btn.isDisabled(),shouldBlock,names[idx]);
      if(!shouldBlock){await btn.focus();await btn.press("Enter");}
     }
-    assert.deepEqual(await page.evaluate(()=>window.routes),names.slice(0,10).map((_,i)=>i).filter(i=>!blocked||![1,2,6,7,8,9].includes(i)));
+    assert.deepEqual(await page.evaluate(()=>window.routes),destIds.slice(0,6).filter(i=>!blocked||![1,2,6,7,8,9].includes(i)));
     if(!blocked){
      await page.setViewportSize({width:990,height:700});
-     const output=path.resolve(root,"../verification-output");fs.mkdirSync(output,{recursive:true});
+     const output=path.resolve(process.env.AB_SHOTS||path.join(root,"../verification-output"));fs.mkdirSync(output,{recursive:true});
      await page.evaluate(logo=>{document.querySelector(".team-brand img").src=logo;document.activeElement?.blur();document.querySelector(".team-sidebar").scrollTop=0;document.querySelector(".team-stream").scrollTop=0;},"data:image/svg+xml;base64,"+fs.readFileSync(path.join(root,"public","agentlazo-logo.svg")).toString("base64"));
      await page.screenshot({path:path.join(output,`studio-navigation-${theme}-990x700.png`)});
     }
@@ -98,6 +103,6 @@ const contrast=(a,b)=>{const aL=luminance(a),bL=luminance(b);return (Math.max(aL
    assert.deepEqual(requests,[]);assert.deepEqual(errors,[]);
    await page.close();
   }
-  console.log("Studio navigation: 11 routes visible in both themes at 4 viewport sizes; keyboard route mapping, activity, semantic statuses, fonts and active-task restrictions PASS; no external calls.");
+  console.log("Studio navigation: 7 consolidated routes reachable in both themes at 4 viewport sizes; keyboard route mapping, activity, semantic statuses, fonts and active-task restrictions PASS; no external calls.");
  }finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});

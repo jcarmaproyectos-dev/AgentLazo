@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {createHash}=require('node:crypto');
-const {fetchGithubBundle}=require('../core/skills-github.cjs');
+const {fetchGithubBundle,fetchGithubTextOnly}=require('../core/skills-github.cjs');
 const root='https://github.com/acme/demo', base='/repos/acme/demo', a='a'.repeat(40), b='b'.repeat(40), c='c'.repeat(40);
 const bytes=Buffer.from('---\nname: demo\ndescription: Hello\n---\nHi');
 const h=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
@@ -29,3 +29,43 @@ test('read-only script bytes allowed without execution; unconditional exclusion 
 
 
 test('rejects executable Git blob mode regardless of extension, before bytes',async()=>{for(const path of ['tool.md','tool.sh','SKILL.md']){const f=fixture(m=>{const t=m.get(base+'/git/trees/'+c).tree;if(path==='SKILL.md')t[0].mode='100755';else t.push({...file,path,mode:'100755'})});await assert.rejects(fetchGithubBundle(root+'/tree/main/skill',f),/ejecut/i);assert.ok(!f.calls.some(x=>x.includes('/blobs/')));}});
+test('accepts sibling directories with identical tree SHA and rejects excessive nesting before blobs',async()=>{
+ const d='d'.repeat(40),cleanFile={...file,mode:'100644',type:'blob'};
+ const f=fixture(m=>{
+  m.set(base+'/git/trees/'+c,{sha:c,truncated:false,tree:[cleanFile,{path:'dirA',mode:'040000',type:'tree',sha:d},{path:'dirB',mode:'040000',type:'tree',sha:d}]});
+  m.set(base+'/git/trees/'+d,{sha:d,truncated:false,tree:[{...cleanFile,path:'note.md'}]});
+ });
+ const res=await fetchGithubBundle(root+'/tree/main/skill',f);
+ assert.deepEqual(res.files.map(x=>x.path).sort(),['SKILL.md','dirA/note.md','dirB/note.md']);
+ const deep=fixture(m=>{
+  const shas=Array.from({length:9},(_,i)=>String(i+1).repeat(40));
+  m.set(base+'/git/trees/'+c,{sha:c,truncated:false,tree:[cleanFile,{path:'d0',mode:'040000',type:'tree',sha:shas[0]}]});
+  for(let i=0;i<8;i++)m.set(base+'/git/trees/'+shas[i],{sha:shas[i],truncated:false,tree:[{path:'d'+(i+1),mode:'040000',type:'tree',sha:shas[i+1]}]});
+  m.set(base+'/git/trees/'+shas[8],{sha:shas[8],truncated:false,tree:[{...cleanFile,path:'leaf.md'}]});
+ });
+ await assert.rejects(fetchGithubBundle(root+'/tree/main/skill',deep),/niveles/i);
+ assert.ok(!deep.calls.some(x=>x.includes('/blobs/')));
+});
+
+
+test('fetchGithubTextOnly downloads SKILL.md and markdown docs while safely skipping scripts',async()=>{
+ const shBuf=Buffer.from('#!/bin/sh\necho hi\n');
+ const shSha=createHash('sha1').update('blob '+shBuf.length+'\0').update(shBuf).digest('hex');
+ const docBuf=Buffer.from('# Reference\nNotes');
+ const docSha=createHash('sha1').update('blob '+docBuf.length+'\0').update(docBuf).digest('hex');
+ const map=new Map([
+  [base,{private:false,full_name:'acme/demo',default_branch:'main'}],
+  [base+'/commits/main',{sha:a}],
+  [base+'/contents/skills/.curated/demo',[
+   {name:'SKILL.md',type:'file',sha:h,size:bytes.length},
+   {name:'ref.md',type:'file',sha:docSha,size:docBuf.length},
+   {name:'run.sh',type:'file',sha:shSha,size:shBuf.length},
+  ]],
+  [base+'/git/blobs/'+h,{sha:h,encoding:'base64',size:bytes.length,content:bytes.toString('base64')}],
+  [base+'/git/blobs/'+docSha,{sha:docSha,encoding:'base64',size:docBuf.length,content:docBuf.toString('base64')}],
+ ]);
+ const res=await fetchGithubTextOnly(root+'/tree/main/skills/.curated/demo',{request:async(url)=>{const u=new URL(url);return {status:200,body:map.get(u.pathname)};}});
+ assert.deepEqual(res.files.map(f=>f.path),['SKILL.md','ref.md']);
+ assert.deepEqual(res.skipped,['run.sh']);
+ assert.equal(res.source.commit,a);
+});

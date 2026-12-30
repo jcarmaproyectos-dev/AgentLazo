@@ -36,7 +36,8 @@ function validateOptions(raw={}, caps=[], thinkingValues){ // third arg only fro
 }
 function cloud(x){return typeof x==='string' && /(?:^|[:/_.-])cloud(?:$|[:/_.-])/i.test(x)}
 function remote(x){return obj(x)&&Object.entries(x).some(([k,v])=>/^(remote_(?:host|model)|remoteHost|remoteModel|cloud|cloud_model)$/i.test(k)&&v!==false&&v!==null&&v!==''&&v!==undefined)}
-function localModel(m,show){return !!(obj(m)&&obj(show)&&typeof m.name==='string'&&m.name.length>0&&m.name.length<=180&&!cloud(m.name)&&!remote(m)&&!remote(show)&&!remote(show.details)&&finite(m.size)&&m.size>=1024*1024&&typeof m.digest==='string'&&/^[a-f0-9]{64}$/i.test(m.digest)&&Array.isArray(show.capabilities)&&show.capabilities.includes('completion')&&finite(show.model_info?.['general.parameter_count'])&&show.model_info['general.parameter_count']>0)}
+const cleanDigest = d => typeof d === 'string' ? d.replace(/^sha256:/i, '') : '';
+function localModel(m,show){return !!(obj(m)&&obj(show)&&typeof m.name==='string'&&m.name.length>0&&m.name.length<=180&&!cloud(m.name)&&!remote(m)&&!remote(show)&&!remote(show.details)&&finite(m.size)&&m.size>=1024*1024&&/^[a-f0-9]{64}$/i.test(cleanDigest(m.digest))&&Array.isArray(show.capabilities)&&show.capabilities.includes('completion')&&finite(show.model_info?.['general.parameter_count'])&&show.model_info['general.parameter_count']>0)}
 function validateMessages(messages,caps){
  if(!Array.isArray(messages)||messages.length<1||messages.length>80)fail('Historial fuera de límite');
  let total=0,images=0;
@@ -87,9 +88,9 @@ const TOOL_LIMITS=Object.freeze({rounds:3,callsPerRound:2,calls:6,result:2048,re
 const plain=x=>obj(x)&&[Object.prototype,null].includes(Object.getPrototypeOf(x));
 const ownKeys=(x,allowed)=>plain(x)&&Object.keys(x).every(k=>allowed.includes(k));
 const byteLen=x=>Buffer.byteLength(JSON.stringify(x));
-const TOOL_NAMES=new Set(['list_files','read_file','search_text','read_skill_reference']);
+const TOOL_NAMES=new Set(['list_files','read_file','search_text','read_skill_reference','browser_navigate','browser_search','browser_read']);
 function prepareTools(session){
- if(!plain(session)||typeof session.execute!=='function'||typeof session.counts!=='function'||!Array.isArray(session.definitions)||!session.definitions.length||session.definitions.length>4)fail('Sesión de herramientas inválida');
+ if(!plain(session)||typeof session.execute!=='function'||typeof session.counts!=='function'||!Array.isArray(session.definitions)||!session.definitions.length||session.definitions.length>7)fail('Sesión de herramientas inválida');
  if(byteLen(session.definitions)>TOOL_LIMITS.definitions)fail('Definiciones excesivas');
  const definitions=JSON.parse(JSON.stringify(session.definitions)), schemas=new Map();
  for(const d of definitions){
@@ -208,7 +209,9 @@ async function runTools(engine,job,base,prepared,check,checkBeforePost=undefined
    const name=calls[n].function.name,args=calls[n].function.arguments,prior=budgetState(session);
    if(prior.calls+calls.length-n>TOOL_LIMITS.calls||prior.reservedBytes+(calls.length-n)*TOOL_LIMITS.result>TOOL_LIMITS.results)fail('Presupuesto insuficiente','tool_budget');
    check();let result;try{result=await session.execute(name,args);}catch{fail('Herramienta detenida','tool_execution');}
-   const after=budgetState(session),r=checkedResult(result,name,prior,after);
+   const after=budgetState(session);
+   if(result&&typeof result==='object'&&result.result&&typeof result.result==='object'&&result.result.ok===false&&['STOPPED','BUDGET'].includes(result.result.code)&&(after.calls===prior.calls||after.calls===prior.calls+1)&&after.bytes>=prior.bytes)fail('Herramientas detenidas','tool_execution');
+   const r=checkedResult(result,name,prior,after);
    job.toolEvents.push(r.receipt);check();if(!result.result.ok&&['STOPPED','BUDGET'].includes(result.result.code))fail('Herramientas detenidas','tool_execution');messages.push({role:'tool',tool_name:name,...(calls[n].id===undefined?{}:{tool_call_id:calls[n].id}),content:r.content});
   }
  }
@@ -216,21 +219,60 @@ async function runTools(engine,job,base,prepared,check,checkBeforePost=undefined
 }
 
 const allowed=new Map([['GET /api/version',1],['GET /api/tags',1],['GET /api/ps',1],['POST /api/show',1],['POST /api/chat',1]]);
-function openResponse(method,route,body,signal,timeout=15000){
- if(!allowed.has(method+' '+route))return Promise.reject(new Error('Endpoint Ollama no permitido'));
+const CONN_ERRORS=new Set(['ECONNREFUSED','EHOSTUNREACH','ENETUNREACH','EADDRNOTAVAIL']);
+let preferredEndpoint=null;
+function resolveLoopbackEndpoints(env=process.env){
+ const out=[],seen=new Set();
+ const add=(hostname,port)=>{const key=hostname+':'+port;if(!seen.has(key)){seen.add(key);out.push({hostname,port});}};
+ const raw=typeof env?.OLLAMA_HOST==='string'?env.OLLAMA_HOST.trim():'';
+ if(raw){
+  try{
+   const u=new URL(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(raw)?raw:'http://'+raw);
+   const validScheme=u.protocol==='http:';
+   const validPath=(!u.pathname||u.pathname==='/')&&!u.search&&!u.hash&&!u.username&&!u.password;
+   const host=u.hostname.replace(/^\[|\]$/g,'').toLowerCase();
+   const port=u.port===''?11434:Number(u.port);
+   if(validScheme&&validPath&&Number.isInteger(port)&&port>=1&&port<=65535){
+    if(host==='127.0.0.1'||host==='::1')add(host,port);
+    else if(host==='localhost'){add('127.0.0.1',port);add('::1',port);}
+   }
+  }catch{/* Ignore malformed OLLAMA_HOST and fall back to default loopback. */}
+ }
+ add('127.0.0.1',11434);
+ add('::1',11434);
+ return out;
+}
+function singleLoopbackRequest(ep,method,route,payload,signal,timeout){
  return new Promise((resolve,reject)=>{
-  const payload=body===undefined?undefined:JSON.stringify(body);
-  const req=http.request({hostname:'127.0.0.1',port:11434,path:route,method,agent:false,signal,headers:{'Accept':'application/json, application/x-ndjson',...(payload!==undefined?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload)}:{})}},res=>{if(res.statusCode!==200){res.destroy();reject(new Error('Ollama HTTP '+res.statusCode));return}resolve(res)});
+  const req=http.request({hostname:ep.hostname,port:ep.port,path:route,method,agent:false,signal,headers:{'Accept':'application/json, application/x-ndjson',...(payload!==undefined?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload)}:{})}},res=>{if(res.statusCode!==200){res.destroy();const err=new Error('Ollama HTTP '+res.statusCode);err.httpStatus=res.statusCode;reject(err);return}resolve(res)});
   req.setTimeout(timeout,()=>req.destroy(new Error('Tiempo agotado en Ollama')));req.on('error',reject);req.end(payload);
  });
+}
+async function openResponse(method,route,body,signal,timeout=15000){
+ if(!allowed.has(method+' '+route))throw new Error('Endpoint Ollama no permitido');
+ const payload=body===undefined?undefined:JSON.stringify(body);
+ const base=resolveLoopbackEndpoints();
+ const endpoints=preferredEndpoint?[preferredEndpoint,...base.filter(e=>e.hostname!==preferredEndpoint.hostname||e.port!==preferredEndpoint.port)]:base;
+ let lastErr;
+ for(const ep of endpoints){
+  try{
+   const res=await singleLoopbackRequest(ep,method,route,payload,signal,timeout);
+   preferredEndpoint=ep;
+   return res;
+  }catch(err){
+   lastErr=err;
+   if(signal?.aborted||!CONN_ERRORS.has(err?.code))throw err;
+  }
+ }
+ throw lastErr||new Error('Ollama no disponible en loopback');
 }
 async function request(method,route,body,signal){ const r=await openResponse(method,route,body,signal);let length=0;const arr=[];for await(const chunk of r){length+=chunk.length;if(length>4*1024*1024){r.destroy();fail('Respuesta de metadatos excesiva')};arr.push(chunk)}try{return JSON.parse(Buffer.concat(arr).toString('utf8'))}catch{fail('Metadatos no válidos')}}
 const stream=(body,signal)=>openResponse('POST','/api/chat',body,signal,120000);
 class LocalOllama{
  constructor({request:rq=request,stream:st=stream}={}){this.request=rq;this.stream=st;this.current=null;this.starting=false;this.jobs=new Map();this.epoch=0}
- async list(check=()=>{}){check();const x=await this.request('GET','/api/tags');check();if(!Array.isArray(x.models))fail('Ollama no devolvió modelos');return x.models.filter(m=>obj(m)&&typeof m.name==='string'&&m.name.length<=180&&!cloud(m.name)&&!remote(m)&&m.size>=1024*1024&&/^[a-f0-9]{64}$/i.test(m.digest??'')).map(m=>({name:m.name,size:m.size,digest:m.digest,details:{parameter_size:m.details?.parameter_size,quantization_level:m.details?.quantization_level}}))}
+ async list(check=()=>{}){check();const x=await this.request('GET','/api/tags');check();const rows=x?.models===null?[]:x?.models;if(!Array.isArray(rows))fail('Ollama no devolvió modelos');return rows.filter(m=>obj(m)&&typeof m.name==='string'&&m.name.length<=180&&!cloud(m.name)&&!remote(m)&&m.size>=1024*1024&&/^[a-f0-9]{64}$/i.test(cleanDigest(m.digest))&&(!Array.isArray(m.capabilities)||m.capabilities.includes('completion'))).map(m=>({name:m.name,size:m.size,digest:cleanDigest(m.digest),details:{parameter_size:m.details?.parameter_size,quantization_level:m.details?.quantization_level}}))}
  async inspect(name,check=()=>{}){check();if(typeof name!=='string')fail('Modelo inválido');const list=await this.list(check);check();const row=list.find(m=>m.name===name);if(!row)fail('Modelo no instalado de forma local');check();const show=await this.request('POST','/api/show',{model:name});check();if(!localModel(row,show))fail('No se pudo verificar que el modelo es local y admite conversación');const capabilities=show.capabilities.filter(c=>['completion','vision','thinking','tools'].includes(c));const advertised=obj(show.thinking)&&Array.isArray(show.thinking.values)?[...new Set(show.thinking.values.filter(v=>THINK_VALUES.includes(v)))]:[];const thinkingValues=!capabilities.includes('thinking')?[]:advertised.length?advertised:[false,true];return {name,capabilities,thinkingValues,digest:row.digest,size:row.size,details:row.details}}
- async status(){const ram={free:os.freemem(),total:os.totalmem()};try{const [ver,ps]=await Promise.all([this.request('GET','/api/version'),this.request('GET','/api/ps')]);if(typeof ver.version!=='string'||!Array.isArray(ps.models)||ps.models.some(m=>!obj(m)||typeof m.name!=='string'))fail('Metadatos no válidos');return{connected:true,version:ver.version,ram,loaded:ps.models.filter(m=>obj(m)&&typeof m.name==='string').map(m=>({name:m.name,size:finite(m.size)?m.size:null,size_vram:finite(m.size_vram)?m.size_vram:null,expires_at:typeof m.expires_at==='string'?m.expires_at:null}))}}catch{return{connected:false,ram,loaded:[]}}}
+ async status(){const ram={free:os.freemem(),total:os.totalmem()};try{const [ver,ps]=await Promise.all([this.request('GET','/api/version'),this.request('GET','/api/ps')]);const psModels=ps?.models===null?[]:ps?.models;if(typeof ver.version!=='string'||!Array.isArray(psModels)||psModels.some(m=>!obj(m)||typeof m.name!=='string'))fail('Metadatos no válidos');return{connected:true,version:ver.version,ram,loaded:psModels.filter(m=>obj(m)&&typeof m.name==='string').map(m=>({name:m.name,size:finite(m.size)?m.size:null,size_vram:finite(m.size_vram)?m.size_vram:null,expires_at:typeof m.expires_at==='string'?m.expires_at:null}))}}catch{return{connected:false,ram,loaded:[]}}}
  async start(raw,toolSession=undefined,expectedDigest=undefined,isAllowed=undefined,checkBeforePost=undefined){if(this.current||this.starting)fail('Ya hay una generación activa');this.starting=true;const epoch=this.epoch;const allowedNow=()=>{if(isAllowed===undefined)return true;try{return typeof isAllowed==='function'&&isAllowed()===true;}catch{return false;}};const checkPre=()=>{if(!allowedNow())fail('Preflight cancelado: autorización revocada');if(epoch!==this.epoch)fail('Preflight cancelado');if((toolSession!==undefined||isAllowed!==undefined)&&os.freemem()<TOOLS_MIN_FREE_RAM)fail('RAM libre insuficiente para este turno (6 GiB)')};try{
   if(!plain(raw)||Object.keys(raw).some(k=>!['model','messages','options'].includes(k)))fail('Solicitud inválida');
   if(toolSession!==undefined&&(expectedDigest!==undefined||isAllowed!==undefined)&&checkBeforePost===undefined)fail('Verificación previa de herramientas de equipo necesaria');
@@ -254,4 +296,4 @@ class LocalOllama{
  async unload(name){if(this.current||this.starting)fail('Detén la generación antes de liberar el modelo');await this.inspect(name);await this.request('POST','/api/chat',{model:name,messages:[],keep_alive:0,stream:false});const state=await this.status();return {confirmed:state.connected&&!state.loaded.some(m=>m.name===name),state}}
  stop(){this.epoch++;if(this.current)this.cancel(this.current.id)}
 }
-module.exports={validateOptions,validateMessages,localModel,parseEvents,LocalOllama,METRIC_LIMITS,resourceRisk,contextRisk,validateGroupToolPayload};
+module.exports={validateOptions,validateMessages,localModel,parseEvents,LocalOllama,METRIC_LIMITS,resourceRisk,contextRisk,validateGroupToolPayload,resolveLoopbackEndpoints};

@@ -1,3 +1,4 @@
+const revealOrbit=require("./orbit-helper.cjs");
 // Approved message-bubble treatment, exercised through the actual TeamPanel renderer.
 const assert=require("node:assert/strict"),path=require("node:path"),fs=require("node:fs");
 const esbuild=require("esbuild"),{chromium}=require("playwright");
@@ -53,10 +54,13 @@ const contrast=(a,b)=>{const aL=luminance(a),bL=luminance(b);return (Math.max(aL
   await page.addScriptTag({content:bundle.outputFiles[0].text});
   await page.locator(".team-message").nth(4).waitFor();
   await page.setViewportSize({width:1366,height:800});
-  const tabs=page.locator('.team-primary-nav button,.team-browser-button,.team-policy button');
-  assert.equal(await tabs.count(),13);
-  for (let i=0;i<13;i++){
+  const tabs=page.locator('.alz-orbit-buttons button,.team-browser-button,.team-policy button');
+  const tabCount=await tabs.count();
+  assert.equal(tabCount,9);
+  for (let i=0;i<tabCount;i++){
+    await page.mouse.move(1100,400);
     const button=tabs.nth(i);
+    if(await button.getAttribute("data-destination"))await revealOrbit(page,await button.getAttribute("aria-label"));
     await button.hover();
     const motions=await button.locator("svg").evaluate(svg=>svg.getAnimations({subtree:true}).filter(a=>a.animationName?.startsWith("alz-")).map(a=>[a.animationName,a.effect.getComputedTiming().endTime]));
 
@@ -64,10 +68,12 @@ const contrast=(a,b)=>{const aL=luminance(a),bL=luminance(b);return (Math.max(aL
   }
   await page.mouse.move(0,0);
   await page.emulateMedia({reducedMotion:"reduce"});
-  await tabs.nth(8).hover();
-  assert.equal(await tabs.nth(8).locator('svg').evaluate(s=>s.getAnimations({subtree:true}).length),0);
+  await revealOrbit(page,await tabs.nth(6).getAttribute("aria-label"));
+  await tabs.nth(6).hover();
+  assert.equal(await tabs.nth(6).locator('svg').evaluate(s=>s.getAnimations({subtree:true}).length),0);
   await page.mouse.move(0,0);
   await page.emulateMedia({reducedMotion:"no-preference"});
+  await page.locator("#orbit-hub").click();
   await page.setViewportSize({width:990,height:700});
   const colors=async()=>page.locator(".team-message .team-bubble").evaluateAll(els=>els.map(e=>getComputedStyle(e).backgroundColor));
   const speakers=async()=>page.locator(".team-message:not(.mine)").evaluateAll(els=>els.map(e=>getComputedStyle(e).getPropertyValue("--speaker").trim()));
@@ -143,7 +149,7 @@ const contrast=(a,b)=>{const aL=luminance(a),bL=luminance(b);return (Math.max(aL
   await page.getByText("He terminado la revisión.",{exact:true}).waitFor();
   await page.locator(".team-stream").evaluate(el=>el.scrollTop=0);
   await page.evaluate(()=>document.activeElement?.blur());
-  const output=path.resolve(root,"../verification-output");fs.mkdirSync(output,{recursive:true});
+  const output=path.resolve(process.env.AB_SHOTS||path.join(root,"../verification-output"));fs.mkdirSync(output,{recursive:true});
   await page.screenshot({path:path.join(output,"studio-messages-1280x800.png")});
   await page.evaluate(()=>{
     window.arrivals=[];

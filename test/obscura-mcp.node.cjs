@@ -58,3 +58,14 @@ test('STOP and expiry/RAM revoke a stalled owned process without sending another
 test('unknown close remains unresolved until same child close event; no retry or false success',async t=>{
  const f=fixture(t,'unknown-close'),p=f.start();p.catch(()=>{});await until(()=>f.calls.length===1);const stop=await f.driver.stop();assert.deepEqual(stop,{requested:true,closed:false});await assert.rejects(p);assert.equal(f.driver.closed(),false);assert.equal(f.killCount(),1);f.close();assert.equal(f.driver.closed(),true);await assert.rejects(f.start());
 });
+test('spawn error with undefined pid and no close event does not deadlock driver',async t=>{
+ const base=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'obscura-mcp-enoent-'));t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+ const runtimeRoot=path.join(base,'runtime'),sessionDir=path.join(base,'session');fs.mkdirSync(runtimeRoot);fs.mkdirSync(sessionDir);
+ const exePath=path.join(runtimeRoot,process.platform==='win32'?'obscura.exe':'obscura');fs.writeFileSync(exePath,'fixture only');
+ const driver=createObscuraMcpDriver({runtime:{exePath,runtimeRoot,manifestDigest:'a'.repeat(64),assertCurrent:()=>true},sessionDir,checkActive:()=>true,freeRam:()=>12*2**30,clock:()=>1000,spawnImpl:()=>{
+  const child=new EventEmitter();child.pid=undefined;child.stdout=new PassThrough();child.stderr=new PassThrough();child.stdin=new PassThrough();child.kill=()=>true;
+  setImmediate(()=>child.emit('error',Object.assign(Error('ENOENT'),{code:'ENOENT'})));
+  return child;
+ }});
+ await assert.rejects(driver.start());assert.equal(driver.closed(),true);
+});

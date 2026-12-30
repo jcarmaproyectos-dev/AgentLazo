@@ -36,7 +36,7 @@ function findCommand(name, env=process.env, platform=process.platform) {
   const p=env.PATH??env.Path??'';
   for(const entry of p.split(platform==='win32'?';':':').filter(Boolean)) {
     const base=entry.replace(/^"|"$/g,''); if(!path.isAbsolute(base))continue;
-    for(const extension of platform==='win32'?['.exe','.cmd','.bat','']:['']) {
+    for(const extension of platform==='win32'?['.exe','.cmd','.bat']:['']) {
       const file=path.join(base,name+extension);
       if(!isFile(file))continue;
       try{if(platform!=='win32')fs.accessSync(file,fs.constants.X_OK);return file;}catch{}
@@ -46,15 +46,24 @@ function findCommand(name, env=process.env, platform=process.platform) {
 function npmSpec(args) {
   const adjacent=path.join(path.dirname(process.execPath),'node_modules','npm','bin','npm-cli.js');
   if(isFile(adjacent))return {file:process.execPath,args:[adjacent,...args]};
-  if(process.platform==='win32')throw Error('npm no se encuentra junto al Node.js instalado. Instala Node.js 24 LTS con npm: '+LINKS.node);
-  const file=findCommand('npm');if(!file)throw Error('npm no disponible: '+LINKS.node);return {file,args};
+  const file=findCommand('npm');
+  if(file){
+    const cli=path.join(path.dirname(file),'node_modules','npm','bin','npm-cli.js');
+    if(isFile(cli))return {file:process.execPath,args:[cli,...args]};
+    return {file,args};
+  }
+  throw Error(process.platform==='win32'?'npm no se encuentra junto al Node.js instalado ni en PATH. Instala Node.js 24 LTS con npm: '+LINKS.node:'npm no disponible: '+LINKS.node);
 }
 function run(file,args,opts={}) {
   const child=spawnSync(file,args,{cwd:ROOT,stdio:'inherit',windowsHide:false,env:opts.env??process.env});
   if(child.error)throw Error('No se pudo ejecutar '+path.basename(file)+': '+child.error.message);
   if(child.status!==0)throw Error(path.basename(file)+' termino con codigo '+(child.status??child.signal??'desconocido'));
 }
-function runNpm(args){const spec=npmSpec(args);run(spec.file,spec.args);}
+function runNpm(args){
+  const spec=npmSpec(args);
+  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(node_env|npm_config_omit|npm_config_production)$/i.test(k)));
+  run(spec.file,spec.args,{env});
+}
 function cleanElectronEnv(env=process.env) {
   return Object.fromEntries(Object.entries(env).filter(([k])=>!(/^(electron_|npm_config_electron|npm_config_platform$|npm_config_arch$|force_no_cache$)/i.test(k))));
 }
@@ -65,7 +74,8 @@ function cachedWindowsArchive(root, expected) {
   const name=`electron-v${expected}-win32-x64.zip`;
   const pin=JSON.parse(read(path.join(dir,'checksums.json')))[name];
   if(!/^[a-f0-9]{64}$/i.test(pin??''))throw Error('Checksum oficial Electron no disponible.');
-  const cache=path.join(os.homedir(),'AppData','Local','electron','Cache');
+  const localAppData=process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local');
+  const cache=path.join(localAppData,'electron','Cache');
   const sub=fs.existsSync(cache)?fs.readdirSync(cache,{withFileTypes:true}).filter(x=>x.isDirectory()&&!x.isSymbolicLink()):[];
   const archive=sub.map(x=>path.join(cache,x.name,name)).find(x=>isFile(x)&&hash(x)===pin.toLowerCase());
   return archive??null;
@@ -85,6 +95,30 @@ function installCachedWindowsRuntime(root, expected, archive=cachedWindowsArchiv
   run(tar,['-xf',archive,'-C',dist]);
   fs.writeFileSync(path.join(dir,'path.txt'),'electron.exe',{flag:'wx'});
   // Official installer relocates bundled declarations; package's existing declaration is sufficient for build.
+  if(!findRuntime(root,process.platform,expected))throw Error('Runtime extraido no validado.');
+}
+function cachedMacArchive(root, expected) {
+  if(process.platform!=='darwin')return null;
+  const dir=path.join(root,'node_modules','electron');
+  const name=`electron-v${expected}-darwin-${process.arch}.zip`;
+  const pin=JSON.parse(read(path.join(dir,'checksums.json')))[name];
+  if(!/^[a-f0-9]{64}$/i.test(pin??''))return null;
+  const cache=path.join(os.homedir(),'Library','Caches','electron');
+  const sub=fs.existsSync(cache)?fs.readdirSync(cache,{withFileTypes:true}).filter(x=>x.isDirectory()&&!x.isSymbolicLink()):[];
+  const archive=sub.map(x=>path.join(cache,x.name,name)).find(x=>isFile(x)&&hash(x)===pin.toLowerCase());
+  return archive??null;
+}
+function installCachedMacRuntime(root, expected, archive=cachedMacArchive(root,expected)) {
+  if(!archive)throw Error('No hay ZIP Electron oficial verificado en cache para macOS; no se ha hecho ninguna descarga.');
+  const dir=path.join(root,'node_modules','electron');
+  const name=`electron-v${expected}-darwin-${process.arch}.zip`;
+  const pin=JSON.parse(read(path.join(dir,'checksums.json')))[name];
+  if(path.basename(archive)!==name||!/^[a-f0-9]{64}$/i.test(pin??'')||hash(archive)!==pin.toLowerCase())throw Error('ZIP Electron no coincide con checksum oficial.');
+  const dist=path.join(dir,'dist');
+  if(fs.existsSync(dist))throw Error('Carpeta Electron dist ya existe incompleta; no se sobrescribe.');
+  fs.mkdirSync(dist);
+  run('/usr/bin/ditto',['-xk',archive,dist]);
+  fs.writeFileSync(path.join(dir,'path.txt'),runtimeRelative('darwin'),{flag:'wx'});
   if(!findRuntime(root,process.platform,expected))throw Error('Runtime extraido no validado.');
 }
 function packagePin(root) {
@@ -107,7 +141,7 @@ function dependenciesReady(root) {
 }
 function claimProfile(root) {
   const canonical=fs.realpathSync.native(root),profile=path.join(path.dirname(canonical),'datos-preview'),marker=path.join(profile,'.agentlazo-install-root');
-  const same=(a,b)=>process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b;
+  const same=(a,b)=>(process.platform==='win32'||process.platform==='darwin')?a.toLowerCase()===b.toLowerCase():a===b;
   if(!same(canonical,path.resolve(root)))throw Error('Perfil no verificable desde una instalacion enlazada simbolicamente.');
   if(!fs.existsSync(profile))try{fs.mkdirSync(profile);}catch(e){if(e.code!=='EEXIST')throw e;}
   const stat=fs.lstatSync(profile);
@@ -146,18 +180,19 @@ function install(root,offline,repair) {
   else {
     if(!repair&&fs.existsSync(path.join(root,'node_modules')))throw Error('Ya hay dependencias incompletas u otra version. No se borraran automaticamente. Si deseas repararlas usa install --repair (reinstala node_modules de esta carpeta).');
     console.log(offline?'Modo sin red: solo cache existente.':'Modo en linea: npm y Electron oficial pueden descargar dependencias.');
-    runNpm(['ci','--ignore-scripts','--no-audit','--no-fund',...(offline?['--offline']:[])]);
+    runNpm(['ci','--include=dev','--ignore-scripts','--no-audit','--no-fund',...(offline?['--offline']:[])]);
   }
   if(!findRuntime(root,process.platform,pin)) {
-    const archive=cachedWindowsArchive(root,pin);
-    if(archive)installCachedWindowsRuntime(root,pin,archive);
-    else if(offline)throw Error('No hay ZIP Electron oficial verificado en cache para Windows x64; no se ha hecho ninguna descarga.');
+    const archive=cachedWindowsArchive(root,pin)||cachedMacArchive(root,pin);
+    if(archive&&process.platform==='win32')installCachedWindowsRuntime(root,pin,archive);
+    else if(archive&&process.platform==='darwin')installCachedMacRuntime(root,pin,archive);
+    else if(offline)throw Error('No hay ZIP Electron oficial verificado en cache para esta plataforma; no se ha hecho ninguna descarga.');
     else run(process.execPath,[path.join(root,'node_modules','electron','install.js')],{env:cleanElectronEnv()});
   }
   if(!findRuntime(root,process.platform,pin))throw Error('Electron instalado no coincide con la version fijada.');
   runNpm(['run','build']);
   if(!isFile(path.join(root,'dist','index.html')))throw Error('No se encontro la compilacion.');
-  console.log('Dependencias y compilacion preparadas. Usa Abrir_AgentLazo.cmd (Windows) o node scripts/setup.cjs launch.');
+  console.log('Dependencias y compilacion preparadas. Usa Abrir_AgentLazo.cmd (Windows), Abrir_AgentLazo.command (macOS) o node scripts/setup.cjs launch.');
   console.log('El arranque se verifica separadamente al abrir; no se ha ejecutado ningun agente.');
 }
 function launch(root) {
@@ -168,4 +203,4 @@ function launch(root) {
 }
 function main(args) {const {command,offline,repair}=parseArgs(args);if(command==='doctor')doctor(ROOT);else if(command==='install')install(ROOT,offline,repair);else launch(ROOT);}
 if(require.main===module)try{main(process.argv.slice(2));}catch(e){console.error('AgentLazo: '+e.message);process.exitCode=1;}
-module.exports={parseArgs,nodeSupported,findRuntime,findCommand,launchSpec,cachedWindowsArchive,installCachedWindowsRuntime,dependenciesReady,claimProfile};
+module.exports={parseArgs,nodeSupported,findRuntime,findCommand,launchSpec,cachedWindowsArchive,installCachedWindowsRuntime,cachedMacArchive,installCachedMacRuntime,dependenciesReady,claimProfile};

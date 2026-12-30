@@ -122,3 +122,17 @@ test('pin and revalidation only read metadata, not content or directory entries'
  try{const p=pinWorkspaceRoot(root);assert.equal(assertWorkspaceRoot(root,p),true);const x=createWorkspaceTools({root,rootPin:p});assert.deepEqual(x.counts(),{calls:0,bytes:0,reservedBytes:0});}
  finally{for(const k of keys)fs[k]=original[k];}
 });
+test('search_text reserves real file size and scans directories named like text files',t=>{
+ const {root,put}=fixture(t);
+ for(let i=0;i<7;i++)put('small'+i+'.txt',i===6?'TARGET_NEEDLE':'filler');
+ fs.mkdirSync(path.join(root,'readme'));
+ put('readme/inside.txt','INSIDE_DIR_MATCH');
+ const x=createWorkspaceTools({root});
+ const all=x.execute('search_text',{query:'TARGET_NEEDLE'});
+ assert.equal(all.result.ok,true);
+ assert.equal(all.result.truncated,false);
+ assert.deepEqual(all.result.matches,[{path:'small6.txt',line:1,text:'TARGET_NEEDLE'}]);
+ const dirSearch=x.execute('search_text',{path:'readme',query:'INSIDE_DIR_MATCH'});
+ assert.equal(dirSearch.result.ok,true);
+ assert.deepEqual(dirSearch.result.matches,[{path:'readme/inside.txt',line:1,text:'INSIDE_DIR_MATCH'}]);
+});

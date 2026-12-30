@@ -28,14 +28,16 @@ const day = (t: number) =>
     month: "long",
   });
 function duration(ms: number) {
-  const min = Math.floor(ms / 60000),
-    sec = Math.round(ms / 1000) % 60;
+  if (!Number.isFinite(ms) || ms < 0) return "—";
   if (ms < 1000) return "<1 s";
+  const totalSec = Math.round(ms / 1000),
+    min = Math.floor(totalSec / 60),
+    sec = totalSec % 60;
   return min >= 60
     ? Math.floor(min / 60) + " h " + (min % 60) + " min"
     : min
       ? min + " min " + sec + " s"
-      : Math.round(ms / 1000) + " s";
+      : totalSec + " s";
 }
 export interface WeeklyPace {
   daysLeft: number;
@@ -134,7 +136,16 @@ const category = (h: Row) =>
             : "Sistema";
 function Plot({ series: a }: { series: Row }) {
   const [idx, hover] = useState(-1);
-  const pts: Row[] = a.points;
+  const pts: Row[] = Array.isArray(a.points) ? a.points : [];
+  if (!pts.length)
+    return (
+      <section className="plot">
+        <h3>
+          {agent(a.agent)} · {quotaName(a.agent, a)}
+        </h3>
+        <p>Sin lecturas disponibles en este período.</p>
+      </section>
+    );
   const span = a.at - a.first;
   const x = (p: Row) => (span ? (100 * (p.at - a.first)) / span : 50);
   const focus = pts[idx] || pts[pts.length - 1];
@@ -270,7 +281,10 @@ function Plot({ series: a }: { series: Row }) {
 function Summary({ runs, projects }: { runs: Row[]; projects: Row[] }) {
   const [by, setBy] = useState("agent");
   const completed = runs.filter((h) => h.data.status === "Completada").length;
-  const elapsed = runs.reduce((n, h) => n + h.data.duration, 0);
+  const timed = runs.filter((h) => Number.isFinite(h.data?.duration));
+  const elapsed = timed.length
+    ? timed.reduce((n, h) => n + h.data.duration, 0)
+    : NaN;
   const groups = new Map<string, Row[]>();
   for (const h of runs) {
     const k =
@@ -345,10 +359,19 @@ function Summary({ runs, projects }: { runs: Row[]; projects: Row[] }) {
                     </td>
                     <td>{list.filter(problem).length}</td>
                     <td>
-                      {duration(
-                        list.reduce((t, h) => t + h.data.duration, 0) /
-                          list.length,
-                      )}
+                      {(() => {
+                        const timedList = list.filter((h) =>
+                          Number.isFinite(h.data?.duration),
+                        );
+                        return timedList.length
+                          ? duration(
+                              timedList.reduce(
+                                (t, h) => t + h.data.duration,
+                                0,
+                              ) / timedList.length,
+                            )
+                          : "—";
+                      })()}
                     </td>
                     <td>
                       {reported.length
